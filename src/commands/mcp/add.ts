@@ -1,7 +1,7 @@
 import { defineCommand } from "@crustjs/core";
 import type { FlagsDef } from "@crustjs/core";
 
-import { CommonFlagDefs, ForceFlagDef, openWorkspace } from "#commands/flags.ts";
+import { CommonFlagDefs, ForceFlagDef, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
 import { completeAddRequest } from "#commands/mcp/prompt.ts";
 import { addServer } from "#mcp/index.ts";
 import { hasServerSourcePrefix, parsePairs } from "#mcp/spec.ts";
@@ -59,6 +59,7 @@ export function createAddCommand(tail: string[] | undefined) {
             "arc mcp add npm:@upstash/context7-mcp",
             "arc mcp add https://mcp.example.com/mcp --name remote-tools",
             "arc mcp add local-tools -- node ./server.js",
+            "arc mcp add --local https://mcp.example.com/mcp --name my-tools",
             "",
             "The npm: prefix is optional.",
             "For a local command, put arc options before -- and command arguments after the executable.",
@@ -81,7 +82,7 @@ export function createAddCommand(tail: string[] | undefined) {
           name: "spec",
           type: "string",
         })
-        .flags({ ...CommonFlagDefs, ...ForceFlagDef, ...AddServerFlagDefs })
+        .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...ForceFlagDef, ...AddServerFlagDefs })
         .action(async ({ args, flags, rawArgs, signal }) => {
           const { spec, command: commandArgs } = resolveAddInput(args.spec ?? "", rawArgs, tail);
           const request = toAddRequest(spec, commandArgs ?? [], flags);

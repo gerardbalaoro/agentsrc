@@ -13,6 +13,7 @@ import { Ui } from "#ui.ts";
 import { isSameValue, isTable } from "#util/config-value.ts";
 import { readText } from "#util/read-text.ts";
 import { setTomlValue } from "#util/toml-edit.ts";
+import { readLocalPeer } from "#workspace.ts";
 
 export interface InitOptions {
   global: boolean;
@@ -32,7 +33,8 @@ export async function initialize(options: InitOptions, cwd = process.cwd()) {
     throw new UsageError(`${file} already exists. init never overwrites a manifest.`);
   }
 
-  const found = await discoverImports(scope);
+  const peer = scope.kind === "project" ? await readLocalPeer(scope.root) : undefined;
+  const found = await discoverImports(scope, peer);
   Ui.info(`Detected ${scope.kind} harnesses: ${found.agents.join(", ") || "none"}.`);
 
   if (options.list) {

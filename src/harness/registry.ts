@@ -55,8 +55,8 @@ export interface Adapter {
     location: (scope: Scope) => string;
     /** Converts a scoped harness config to a manifest entry without resolving references. */
     import: (server: HarnessServer) => McpEntry;
-    /** Check write prerequisites before any action is applied. */
-    prepare?: (scope: Scope) => Promise<void>;
+    /** Check write prerequisites before any action is applied. `names` are the servers written. */
+    prepare?: (scope: Scope, names: string[]) => Promise<void>;
     list: (scope: Scope) => Promise<HarnessServer[]>;
     find: (scope: Scope, name: string) => Promise<HarnessServer | undefined>;
     /** Converts a server to the harness's own form, or throws. Reads and writes nothing. */

@@ -170,5 +170,9 @@ manifest and locks afterward.
 For skills to be available on checkout or pass frozen CI checks, commit the installed files and
 required links or copies as well. Treat those files as managed content.
 
+Local skills use the same directories. Their sources and ownership are recorded in
+`.agents/skills-lock.local.json` and `.agents/agents.local.lock`. Git does not see these files or
+the installed copies. See [local configuration](configuration.md#local-configuration).
+
 Global skills live in `~/.agents/skills/`. The global skill lock is `~/.agents/.skill-lock.json`, or
 `$XDG_STATE_HOME/skills/.skill-lock.json` when `XDG_STATE_HOME` is set.

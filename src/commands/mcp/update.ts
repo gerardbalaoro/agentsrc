@@ -1,6 +1,6 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, openWorkspace } from "#commands/flags.ts";
+import { CommonFlagDefs, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
 import { updateServers } from "#mcp/index.ts";
 
 export const UpdateCommand = defineCommand(
@@ -14,7 +14,7 @@ export const UpdateCommand = defineCommand(
         type: "string",
         variadic: true,
       })
-      .flags(CommonFlagDefs)
+      .flags({ ...CommonFlagDefs, ...LocalFlagDef })
       .action(async ({ args, flags }) => {
         await updateServers(await openWorkspace(flags), args.names ?? []);
       })

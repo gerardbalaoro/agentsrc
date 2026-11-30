@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { OperationError } from "#errors.ts";
 import { AllAdapters } from "#harness/registry.ts";
+import type { Adapter } from "#harness/registry.ts";
 import { requireEntry, readInventory, describeEntry } from "#interactive/inventory.ts";
 import type { Inventory, InventoryItem } from "#interactive/inventory.ts";
 import { readAgentsLock, createAgentsLock } from "#lock/agents-lock.ts";
@@ -17,7 +18,13 @@ import { mergeLayers } from "#manifest/merge.ts";
 import type { McpEntry, SkillEntry } from "#manifest/schema.ts";
 import { applyActions } from "#mcp/apply.ts";
 import { planServers } from "#mcp/plan.ts";
-import { agentsLockPath, skillsDir, skillsLockPath } from "#scope.ts";
+import {
+  agentsLockPath,
+  localLockPath,
+  localManifestPath,
+  skillsDir,
+  skillsLockPath,
+} from "#scope.ts";
 import { applySkills, getPinnedEntry, prepareSkills } from "#skills/apply.ts";
 import { assertSkillName } from "#skills/discover.ts";
 import { createSourceCache } from "#skills/fetch.ts";
@@ -28,7 +35,7 @@ import { Ui } from "#ui.ts";
 import type { UiMessage } from "#ui.ts";
 import { readText } from "#util/read-text.ts";
 import { removeTomlValue, setTomlValue } from "#util/toml-edit.ts";
-import { saveLock } from "#workspace.ts";
+import { assertOwnNames, saveLock } from "#workspace.ts";
 import type { Workspace } from "#workspace.ts";
 
 export type BatchAction = "update" | "repair" | "remove" | "import" | "add" | "sync";
@@ -503,6 +510,8 @@ async function prepareServerOperation(
   const takingOver = action === "import";
   const removing = action === "remove";
   const lines = [...edit.lines, ...describeEntry(item)];
+  // A shared import or add must never take over a server of the local manifest.
+  assertOwnNames(selected, "mcp");
 
   const plan = await planServers(selected, {
     force: takingOver,
@@ -520,11 +529,17 @@ async function prepareServerOperation(
     throw new OperationError("Choose at least one target harness before installing an MCP server.");
   }
 
-  const writing = new Set(
-    plan.actions.flatMap((step) => (step.kind === "add" ? [step.adapter] : []))
-  );
+  const writing = new Map<Adapter, string[]>();
 
-  await Promise.all([...writing].map((adapter) => adapter.mcp.prepare?.(workspace.scope)));
+  for (const step of plan.actions) {
+    if (step.kind === "add") {
+      writing.set(step.adapter, [...(writing.get(step.adapter) ?? []), step.server.name]);
+    }
+  }
+
+  await Promise.all(
+    [...writing].map(([adapter, names]) => adapter.mcp.prepare?.(workspace.scope, names))
+  );
 
   for (const step of plan.actions) {
     lines.push(
@@ -641,8 +656,15 @@ async function workspaceFingerprint(workspace: Workspace, items: InventoryItem[]
     hash.update(raw);
   }
 
+  const { scope } = workspace;
+
+  // The local manifest and lock decide which names a shared import may use, so an edit to them
+  // invalidates the preview as well.
+  const localFiles =
+    scope.kind === "project" ? [localManifestPath(scope.root), localLockPath(scope.root)] : [];
+
   const locks = await Promise.all(
-    [agentsLockPath(workspace.scope), skillsLockPath(workspace.scope)].map((file) => readText(file))
+    [agentsLockPath(scope), skillsLockPath(scope), ...localFiles].map((file) => readText(file))
   );
 
   for (const raw of locks) {

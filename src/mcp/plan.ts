@@ -1,13 +1,14 @@
 import { OperationError } from "#errors.ts";
 import type { HarnessId } from "#harness/ids.ts";
 import { AllAdapters, selectAdapters } from "#harness/registry.ts";
-import type { Adapter } from "#harness/registry.ts";
+import type { Adapter, HarnessServer } from "#harness/registry.ts";
 import type { LockedServer } from "#lock/agents-lock.ts";
 import { describeLocation } from "#manifest/load.ts";
 import type { McpEntry } from "#manifest/schema.ts";
 import { createServer, getPackageName, hashEntry } from "#mcp/entry.ts";
 import type { McpServer } from "#mcp/entry.ts";
 import { isVersionInRange, resolveVersion } from "#mcp/npm.ts";
+import { agentsLockPath } from "#scope.ts";
 import { isSameValue } from "#util/config-value.ts";
 import type { Workspace } from "#workspace.ts";
 
@@ -110,7 +111,7 @@ export async function planServers(workspace: Workspace, options: PlanOptions): P
   const untracked = await findUntracked(workspace, acting);
   // A limited cleanup must retain ownership while another harness still holds the server.
   const excluded = AllAdapters.filter((adapter) => !acting.includes(adapter));
-  const remaining = await Promise.all(excluded.map((adapter) => adapter.mcp.list(workspace.scope)));
+  const remaining = await Promise.all(excluded.map((adapter) => listHarness(workspace, adapter)));
 
   for (const server of remaining.flat()) {
     const previous = workspace.lock.mcp[server.name];
@@ -224,7 +225,7 @@ async function planServer(
 
     // Harness files are few and local; reading them in order keeps the plan deterministic.
     // oxlint-disable-next-line no-await-in-loop
-    const existing = await adapter.mcp.find(workspace.scope, server.name);
+    const existing = await findHarness(workspace, adapter, server.name);
 
     const reason = getReason(existing?.config, rendered, options.force);
     const isClash = existing !== undefined && !isManaged && !options.force;
@@ -283,7 +284,7 @@ async function planCleanup(workspace: Workspace, acting: Adapter[]): Promise<Act
 
   for (const adapter of acting) {
     // oxlint-disable-next-line no-await-in-loop
-    const servers = await adapter.mcp.list(workspace.scope);
+    const servers = await listHarness(workspace, adapter);
 
     for (const server of servers) {
       const isManaged = server.name in workspace.lock.mcp;
@@ -309,10 +310,14 @@ async function findUntracked(workspace: Workspace, acting: Adapter[]): Promise<S
 
   for (const adapter of acting) {
     // oxlint-disable-next-line no-await-in-loop
-    const servers = await adapter.mcp.list(workspace.scope);
+    const servers = await listHarness(workspace, adapter);
 
     for (const server of servers) {
-      const isKnown = server.name in workspace.lock.mcp || server.name in workspace.manifest.mcp;
+      // A name of the other manifest is not untracked here, and must never be offered for import.
+      const isKnown =
+        server.name in workspace.lock.mcp ||
+        server.name in workspace.manifest.mcp ||
+        workspace.peer?.mcp.has(server.name) === true;
 
       if (!isKnown) {
         harnesses.set(server.name, [...(harnesses.get(server.name) ?? []), adapter.id]);
@@ -353,6 +358,68 @@ function isSameLock(current: Record<string, LockedServer>, next: Record<string, 
       );
     })
   );
+}
+
+/**
+ * The servers that a harness holds. In a dry run, the changes that earlier steps of the command
+ * planned are applied first, so a later plan sees what a real run would leave.
+ */
+async function listHarness(workspace: Workspace, adapter: Adapter): Promise<HarnessServer[]> {
+  const servers = await adapter.mcp.list(workspace.scope);
+  const changes = workspace.simulated?.servers.get(getSimulationKey(workspace, adapter));
+
+  if (changes === undefined) {
+    return servers;
+  }
+
+  const kept = servers.filter((server) => !changes.has(server.name));
+
+  const written = [...changes].flatMap(([name, config]) =>
+    config === undefined ? [] : [{ config, name }]
+  );
+
+  return [...kept, ...written];
+}
+
+async function findHarness(workspace: Workspace, adapter: Adapter, name: string) {
+  const servers = await listHarness(workspace, adapter);
+
+  return servers.find((server) => server.name === name);
+}
+
+/**
+ * Identifies one harness config. Both layers of a checkout write the same project config of most
+ * harnesses, so a change one layer plans is seen by the other; Claude Code keeps them apart.
+ */
+function getSimulationKey(workspace: Workspace, adapter: Adapter) {
+  return `${adapter.id}\0${adapter.mcp.location(workspace.scope)}`;
+}
+
+/**
+ * Records a dry run's plan as if it had been applied: the harness changes, in order, and the lock.
+ * A later step of the same command then plans from that state.
+ */
+export function simulatePlan(workspace: Workspace, actions: Action[], locked: Plan["locked"]) {
+  const { simulated } = workspace;
+
+  if (simulated === undefined) {
+    return;
+  }
+
+  for (const action of actions) {
+    const key = getSimulationKey(workspace, action.adapter);
+    const changes = simulated.servers.get(key) ?? new Map<string, HarnessConfig | undefined>();
+    simulated.servers.set(key, changes);
+
+    if (action.kind === "remove") {
+      changes.set(action.name, undefined);
+    } else {
+      changes.set(action.server.name, action.adapter.mcp.render(action.server));
+    }
+  }
+
+  workspace.lock = { ...workspace.lock, mcp: locked };
+  simulated.locks.set(agentsLockPath(workspace.scope), locked);
 }
 
 /** A line of the plan, for `--dry-run` and for a frozen failure. */

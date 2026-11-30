@@ -1,6 +1,6 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, openWorkspace } from "#commands/flags.ts";
+import { CommonFlagDefs, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
 import { removeSkills } from "#skills/index.ts";
 
@@ -10,7 +10,7 @@ export const RemoveCommand = defineCommand(
   (command) =>
     command
       .args({ description: "Skills to remove", name: "names", type: "string", variadic: true })
-      .flags(CommonFlagDefs)
+      .flags({ ...CommonFlagDefs, ...LocalFlagDef })
       .action(async ({ args, flags }) => {
         const names = args.names ?? [];
 

@@ -3,7 +3,11 @@ import type { FlagsDef } from "@crustjs/core";
 import { UsageError } from "#errors.ts";
 import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
-import { loadWorkspace } from "#workspace.ts";
+import { installServers, pruneServers } from "#mcp/index.ts";
+import { pruneSkills } from "#skills/index.ts";
+import { Ui } from "#ui.ts";
+import { hasLocalLayer, loadLocalWorkspace, loadWorkspace, releasePeerNames } from "#workspace.ts";
+import type { Workspace } from "#workspace.ts";
 
 /** Flags that every command accepts. */
 export const CommonFlagDefs = {
@@ -30,6 +34,15 @@ export const InstallFlagDefs = {
   },
 } as const satisfies FlagsDef;
 
+/** Flags of the commands that write one manifest: `add`, `update`, `remove`, `install <source>`. */
+export const LocalFlagDef = {
+  local: {
+    description: "Use the private manifest of this checkout, .agents/agents.local.toml",
+    short: "l",
+    type: "boolean",
+  },
+} as const satisfies FlagsDef;
+
 export const ForceFlagDef = {
   force: { description: "Replace an entry of the same name", type: "boolean" },
 } as const satisfies FlagsDef;
@@ -42,6 +55,7 @@ interface ParsedFlags {
   agent: string[] | undefined;
   "dry-run": boolean | undefined;
   global: boolean | undefined;
+  local?: boolean | undefined;
   yes: boolean | undefined;
   "frozen-lockfile"?: boolean | undefined;
 }
@@ -59,8 +73,73 @@ export async function openWorkspace(flags: ParsedFlags) {
     dryRun: flags["dry-run"] ?? false,
     frozen,
     global: flags.global ?? false,
+    local: flags.local ?? false,
     yes: flags.yes ?? false,
   });
+}
+
+/**
+ * Opens the local layer of the checkout that `shared` belongs to, when it has one. `sync`, `list`
+ * and `install` without a source always cover both manifests of a project.
+ */
+export async function openLocalLayer(shared: Workspace): Promise<Workspace | undefined> {
+  const hasLayer = shared.scope.kind === "project" && hasLocalLayer(shared.scope.root);
+
+  return hasLayer ? await loadLocalWorkspace(shared) : undefined;
+}
+
+/**
+ * Before a shared install, the local layer gives up the names that its lock still owns although
+ * its manifest no longer declares them. Otherwise a name that the shared manifest now uses would
+ * stop the shared install, and the local cleanup after it would never run.
+ */
+export async function pruneLocalLayer(
+  shared: Workspace,
+  domains: { skills: boolean; mcp: boolean }
+): Promise<void> {
+  const local = await openLocalLayer(shared);
+
+  if (local === undefined) {
+    return;
+  }
+
+  const skills = domains.skills ? await pruneSkills(local) : new Set<string>();
+  const mcp = domains.mcp ? await pruneServers(local) : new Set<string>();
+  releasePeerNames(shared, { mcp, skills });
+}
+
+/**
+ * Before a real run installs the shared MCP servers and then the local ones, plans both steps as
+ * a silent dry run. A step that would fail, such as a local server that a shared one hands over to
+ * a harness config that Git does not ignore, then stops the run before the shared step removes
+ * anything. Writes nothing.
+ */
+export async function preflightServers(shared: Workspace, options: { force: boolean }) {
+  const canWrite = !shared.flags.dryRun && !shared.flags.frozen;
+
+  if (!canWrite || shared.scope.kind !== "project" || !hasLocalLayer(shared.scope.root)) {
+    return;
+  }
+
+  const preview: Workspace = {
+    ...shared,
+    flags: { ...shared.flags, dryRun: true },
+    simulated: { locks: new Map(), servers: new Map() },
+  };
+
+  await Ui.capture(
+    () => {
+      // The real run reports the plan as it applies it.
+    },
+    async () => {
+      await installServers(preview, options);
+      const local = await openLocalLayer(preview);
+
+      if (local !== undefined) {
+        await installServers(local, options);
+      }
+    }
+  );
 }
 
 /** `--agent` accepts repeated flags and comma-separated ids. */

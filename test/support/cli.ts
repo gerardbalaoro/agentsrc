@@ -21,6 +21,8 @@ export interface Sandbox {
   project: string;
   /** Runs the compiled executable when requested, otherwise the Node bundle. */
   agents: (args: string[], env?: Record<string, string>) => Promise<CliResult>;
+  /** Runs the CLI as `agents` does, from `cwd` instead of the project directory. */
+  agentsIn: (cwd: string, args: string[], env?: Record<string, string>) => Promise<CliResult>;
 }
 
 /** Builds the CLI once per test file. Call it in `beforeAll`. */
@@ -40,6 +42,7 @@ export async function createSandbox(detected: string[] = []): Promise<Sandbox> {
 
   return {
     agents: (args, env = {}) => runCli(args, { cwd: project, env, home }),
+    agentsIn: (cwd, args, env = {}) => runCli(args, { cwd, env, home }),
     home,
     project,
   };

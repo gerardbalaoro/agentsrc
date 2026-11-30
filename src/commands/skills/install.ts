@@ -1,8 +1,17 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, InstallFlagDefs, openWorkspace } from "#commands/flags.ts";
+import {
+  CommonFlagDefs,
+  InstallFlagDefs,
+  LocalFlagDef,
+  openLocalLayer,
+  openWorkspace,
+  pruneLocalLayer,
+} from "#commands/flags.ts";
 import { AddSkillFlagDefs, toAddOptions } from "#commands/skills/add.ts";
+import { UsageError } from "#errors.ts";
 import { addSkills, installSkills } from "#skills/index.ts";
+import { withLocalState } from "#workspace.ts";
 
 export const InstallCommand = defineCommand(
   "install",
@@ -13,10 +22,28 @@ export const InstallCommand = defineCommand(
   (command) =>
     command
       .args({ description: "A source to add first", name: "source", type: "string" })
-      .flags({ ...CommonFlagDefs, ...InstallFlagDefs, ...AddSkillFlagDefs })
+      .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...InstallFlagDefs, ...AddSkillFlagDefs })
       .action(async ({ args, flags }) => {
         if (args.source === undefined) {
-          await installSkills(await openWorkspace(flags), { force: flags.force ?? false });
+          if (flags.local === true) {
+            throw new UsageError(
+              "--local needs a source. Without one, install applies both manifests of the project."
+            );
+          }
+
+          const options = { force: flags.force ?? false };
+          const shared = await openWorkspace(flags);
+
+          // No other run changes the local layer between the steps.
+          await withLocalState(shared, async () => {
+            await pruneLocalLayer(shared, { mcp: false, skills: true });
+            await installSkills(shared, options);
+            const local = await openLocalLayer(shared);
+
+            if (local !== undefined) {
+              await installSkills(local, options);
+            }
+          });
 
           return;
         }
