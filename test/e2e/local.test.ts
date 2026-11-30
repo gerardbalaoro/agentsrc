@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { lstat, mkdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 
 import { git } from "#test/conformance/source-fixture.ts";
@@ -99,8 +99,8 @@ test("a local skill added from a subdirectory installs privately and Git offers 
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).toBe(Shared);
   expect(await readFileText(sandbox.project, ".agents/agents.local.toml")).toContain("alpha");
   expect(await readFileText(sandbox.project, ".agents/skills/alpha/SKILL.md")).toBe(Alpha);
-  expect(await readlink(path.join(sandbox.project, ".claude/skills/alpha"))).toBe(
-    "../../.agents/skills/alpha"
+  expect(await realpath(path.join(sandbox.project, ".claude/skills/alpha"))).toBe(
+    await realpath(path.join(sandbox.project, ".agents/skills/alpha"))
   );
   expect(JSON.parse(await readFileText(sandbox.project, ".agents/agents.lock")).skills).toEqual([
     "beta",
@@ -126,8 +126,8 @@ test("sync applies both manifests, and list marks the local entries", async () =
   expect(await readFileText(sandbox.project, ".agents/skills/beta/SKILL.md")).toBe(Beta);
 
   // The local manifest sets no `agents`, so it uses the shared ones and links into Claude Code.
-  expect(await readlink(path.join(sandbox.project, ".claude/skills/alpha"))).toBe(
-    "../../.agents/skills/alpha"
+  expect(await realpath(path.join(sandbox.project, ".claude/skills/alpha"))).toBe(
+    await realpath(path.join(sandbox.project, ".agents/skills/alpha"))
   );
 
   await writeFiles(sandbox.project, { ".agents/skills/alpha/SKILL.md": "edited\n" });
@@ -140,10 +140,14 @@ test("sync applies both manifests, and list marks the local entries", async () =
     {
       local: true,
       name: "alpha",
-      source: path.join(sandbox.project, "vendor/alpha"),
+      source: await realpath(path.join(sandbox.project, "vendor/alpha")),
       status: "ok",
     },
-    { name: "beta", source: path.join(sandbox.project, "vendor/beta"), status: "ok" },
+    {
+      name: "beta",
+      source: await realpath(path.join(sandbox.project, "vendor/beta")),
+      status: "ok",
+    },
   ]);
 });
 
@@ -666,7 +670,9 @@ test("separate projects in one worktree own their Claude Code local servers sepa
   );
 
   expect(taken.code).toBe(1);
-  expect(taken.stderr).toContain(`belongs to the local manifest of the project ${key}/one`);
+  expect(taken.stderr).toContain(
+    `belongs to the local manifest of the project ${path.join(key, "one")}`
+  );
   expect(await readCommand("db")).toBe("first");
 
   // A local manifest that declares the name in the other project cannot take it over either.
@@ -981,21 +987,28 @@ test("a handoff whose local lock a .gitignore rule publishes fails before any ch
   await expect(lstat(path.join(sandbox.project, ".agents/agents.local.lock"))).rejects.toThrow();
 });
 
-/** A PATH with only `node` and `git` on it, so no `claude` command is found. */
+/** A restricted PATH that keeps Node and Git available without Claude. */
 async function getPathWithoutClaude(sandbox: Sandbox) {
-  const bin = path.join(sandbox.home, "no-claude-bin");
-  await mkdir(bin);
-
-  for (const name of ["node", "git"]) {
+  const tools = ["node", "git"].map((name) => {
     const found = Bun.which(name);
 
     if (found === null) {
       throw new Error(`The test needs ${name} on PATH.`);
     }
 
-    // oxlint-disable-next-line no-await-in-loop
-    await symlink(found, path.join(bin, name));
+    return { executable: found, name };
+  });
+
+  // Git for Windows needs the installation layout around git.exe.
+  if (process.platform === "win32") {
+    const directories = new Set(tools.map(({ executable }) => path.dirname(executable)));
+
+    return { PATH: [...directories].join(path.delimiter) };
   }
+
+  const bin = path.join(sandbox.home, "no-claude-bin");
+  await mkdir(bin);
+  await Promise.all(tools.map(({ executable, name }) => symlink(executable, path.join(bin, name))));
 
   return { PATH: bin };
 }
