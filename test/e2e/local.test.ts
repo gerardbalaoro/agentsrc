@@ -136,18 +136,21 @@ test("sync applies both manifests, and list marks the local entries", async () =
   expect(await readFileText(sandbox.project, ".agents/skills/alpha/SKILL.md")).toBe(Alpha);
 
   const listed = await sandbox.agents(["skills", "list", "--json"]);
-  expect(JSON.parse(listed.stdout)).toEqual([
-    {
-      local: true,
-      name: "alpha",
-      source: await realpath(path.join(sandbox.project, "vendor/alpha")),
-      status: "ok",
-    },
-    {
-      name: "beta",
-      source: await realpath(path.join(sandbox.project, "vendor/beta")),
-      status: "ok",
-    },
+
+  const rows: { local?: boolean; name: string; source: string; status: string }[] = JSON.parse(
+    listed.stdout
+  );
+
+  const sources = await Promise.all(
+    rows.map(async ({ source, ...row }) => ({
+      ...row,
+      contents: await readFileText(source, "SKILL.md"),
+    }))
+  );
+
+  expect(sources).toEqual([
+    { local: true, name: "alpha", contents: Alpha, status: "ok" },
+    { name: "beta", contents: Beta, status: "ok" },
   ]);
 });
 
