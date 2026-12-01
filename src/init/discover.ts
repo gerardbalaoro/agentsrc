@@ -5,6 +5,7 @@ import { OperationError, UsageError } from "#errors.ts";
 import { AllAdapters } from "#harness/registry.ts";
 import { listSkillDirs } from "#harness/skill-dirs.ts";
 import { UniversalSkills } from "#harness/universal.ts";
+import { resolveIfPresent } from "#local/git.ts";
 import { readSkillsLock } from "#lock/skills-lock.ts";
 import type { LockedSkill } from "#lock/skills-lock.ts";
 import type { McpEntry, SkillEntry } from "#manifest/schema.ts";
@@ -13,14 +14,43 @@ import { manifestPath, skillsDir } from "#scope.ts";
 import type { Scope } from "#scope.ts";
 import { Ui } from "#ui.ts";
 
+/** The real directories of the excluded skills, wherever a harness or the canonical copy has one. */
+async function resolvePrivateDirs(scope: Scope, excluded: ExcludedNames | undefined) {
+  const names = [...(excluded?.skills ?? [])];
+
+  const bases = [
+    skillsDir(scope),
+    ...AllAdapters.flatMap((adapter) =>
+      adapter.skills === UniversalSkills ? [] : [adapter.skills.directory(scope)]
+    ),
+  ];
+
+  const dirs = await Promise.all(
+    names.flatMap((name) =>
+      bases.map(async (base) => await resolveIfPresent(path.join(base, name)))
+    )
+  );
+
+  return [...new Set(dirs.filter((dir) => dir !== undefined))];
+}
+
 export interface ImportCandidate<Entry> {
   id: string;
   name: string;
   entry: Entry;
 }
 
-/** Read only the selected scope. No binaries, network requests or environment expansion. */
-export async function discoverImports(scope: Scope) {
+/** Names that an import must skip, because another manifest declares or owns them. */
+export interface ExcludedNames {
+  skills: Set<string>;
+  mcp: Set<string>;
+}
+
+/**
+ * Read only the selected scope. No binaries, network requests or environment expansion. Entries of
+ * the local manifest are `excluded`, so that a shared import never publishes them.
+ */
+export async function discoverImports(scope: Scope, excluded?: ExcludedNames) {
   const agents = AllAdapters.filter((adapter) => adapter.detect(scope)).map(
     (adapter) => adapter.id
   );
@@ -30,9 +60,22 @@ export async function discoverImports(scope: Scope) {
   const skills: (ImportCandidate<SkillEntry> & { directory: string })[] = [];
   const seen = new Set<string>();
 
+  const privateDirs = await resolvePrivateDirs(scope, excluded);
+
+  const isPrivate = (name: string, resolved: string) =>
+    excluded?.skills.has(name) === true ||
+    privateDirs.some((dir) => resolved === dir || resolved.startsWith(`${dir}${path.sep}`));
+
   for (const skill of canonical) {
     // oxlint-disable-next-line no-await-in-loop
-    seen.add(await realpath(skill.dir));
+    const resolved = await realpath(skill.dir);
+    seen.add(resolved);
+
+    // A link under another name, such as `renamed -> alpha`, still shows a private skill.
+    if (isPrivate(skill.name, resolved)) {
+      continue;
+    }
+
     skills.push({
       directory: skill.dir,
       id: `shared:${skill.name}`,
@@ -52,7 +95,7 @@ export async function discoverImports(scope: Scope) {
         // oxlint-disable-next-line no-await-in-loop
         const resolved = await realpath(skill.dir);
 
-        if (seen.has(resolved)) {
+        if (seen.has(resolved) || isPrivate(skill.name, resolved)) {
           continue;
         }
 
@@ -70,6 +113,10 @@ export async function discoverImports(scope: Scope) {
     const servers = await adapter.mcp.list(scope);
 
     for (const server of servers) {
+      if (excluded?.mcp.has(server.name)) {
+        continue;
+      }
+
       try {
         const entry = adapter.mcp.import(server);
         // Verify the inverse mapping preserves supported reference syntax before offering it.

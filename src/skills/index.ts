@@ -1,7 +1,15 @@
 import path from "node:path";
 
 import { OperationError, UsageError } from "#errors.ts";
+import { AllAdapters } from "#harness/registry.ts";
 import { listSkillDirs } from "#harness/skill-dirs.ts";
+import {
+  assertExcludable,
+  assertPrivatePaths,
+  dropStaleExclusions,
+  excludeLocalPaths,
+  releaseLocalPaths,
+} from "#local/git.ts";
 import { writeSkillsLock } from "#lock/skills-lock.ts";
 import {
   commitManifestChange,
@@ -12,15 +20,22 @@ import {
 import type { ManifestChange } from "#manifest/edit.ts";
 import { describeLocation } from "#manifest/load.ts";
 import type { SkillEntry } from "#manifest/schema.ts";
-import { skillsDir } from "#scope.ts";
+import { agentsLockPath, manifestPath, skillsDir, skillsLockPath } from "#scope.ts";
+import type { Scope } from "#scope.ts";
 import { applySkills, getPinnedEntry, prepareSkills } from "#skills/apply.ts";
 import type { PreparedSkill } from "#skills/apply.ts";
 import { assertSkillName, discoverSkills, filterSkills, sanitizeName } from "#skills/discover.ts";
 import type { DiscoveredSkill } from "#skills/discover.ts";
 import { createSourceCache } from "#skills/fetch.ts";
 import type { SourceCache } from "#skills/fetch.ts";
-import { declareSkills, getSkillState, loadSkillsLock, planSkills } from "#skills/plan.ts";
-import type { SkillAction, SkillPlan } from "#skills/plan.ts";
+import {
+  declareSkills,
+  getSkillPaths,
+  getSkillState,
+  loadSkillsLock,
+  planSkills,
+} from "#skills/plan.ts";
+import type { DeclaredSkill, SkillAction, SkillPlan } from "#skills/plan.ts";
 import { parseSource, toManifestSource } from "#skills/source.ts";
 import type { ParsedSource } from "#skills/source.ts";
 import { Ui } from "#ui.ts";
@@ -28,7 +43,7 @@ import { getValue, isTable } from "#util/config-value.ts";
 import type { ConfigTable } from "#util/config-value.ts";
 import { readText } from "#util/read-text.ts";
 import { parseToml } from "#util/toml-edit.ts";
-import { reloadWorkspace, saveLock } from "#workspace.ts";
+import { describePeerName, reloadWorkspace, saveLock, withLocalState } from "#workspace.ts";
 import type { Workspace } from "#workspace.ts";
 
 /** One row of `skills list`. */
@@ -39,6 +54,8 @@ export interface SkillRow {
   status: "ok" | "modified" | "missing" | "untracked";
   /** The manifest that declared the skill, for an entry that comes from `extends`. */
   declaredIn: string | undefined;
+  /** True for a skill of the local manifest. */
+  local: boolean;
 }
 
 /**
@@ -46,7 +63,9 @@ export interface SkillRow {
  * restores what was edited, and removes managed skills that are no longer declared.
  */
 export async function installSkills(workspace: Workspace, options: { force: boolean }) {
-  await runInstall(workspace, { force: options.force, refresh: new Set() });
+  await withLocalState(workspace, async () => {
+    await runInstall(workspace, { force: options.force, refresh: new Set() });
+  });
 }
 
 /** Adds the skills of `source` to the manifest, one entry per skill, then installs. */
@@ -107,9 +126,18 @@ export async function addSkills(
       return { entry, name };
     });
 
-    const change = await prepareManifestEntries(workspace.manifestFile, "skills", entries, options);
-    const updated = withDeclaredEntries(workspace, entries);
-    await runInstall(updated, { cache, force: options.force, refresh: new Set(), change });
+    // The manifest is read, planned, written and installed while no other run changes the layer.
+    await withLocalState(workspace, async () => {
+      const change = await prepareManifestEntries(
+        workspace.manifestFile,
+        "skills",
+        entries,
+        options
+      );
+
+      const updated = withDeclaredEntries(workspace, entries);
+      await runInstall(updated, { cache, force: options.force, refresh: new Set(), change });
+    });
   } finally {
     await cache.dispose();
   }
@@ -117,11 +145,17 @@ export async function addSkills(
 
 /** Resolves `ref` again for the named skills, or for every managed skill, and installs what changed. */
 export async function updateSkills(workspace: Workspace, names: string[]) {
+  await withLocalState(workspace, async () => {
+    await runUpdate(workspace, names);
+  });
+}
+
+async function runUpdate(workspace: Workspace, names: string[]) {
   const declared = new Set(Object.keys(workspace.manifest.skills));
   const unknown = names.filter((name) => !declared.has(name));
 
   if (unknown.length > 0) {
-    throw new UsageError(`The manifest declares no skill named ${unknown.join(", ")}.`);
+    throw unknownSkills(workspace, unknown);
   }
 
   const targets =
@@ -130,9 +164,21 @@ export async function updateSkills(workspace: Workspace, names: string[]) {
   await runInstall(workspace, { force: false, refresh: new Set(targets) });
 }
 
-/** Prints each skill with its source and status. */
-export async function listSkills(workspace: Workspace, options: { json: boolean }) {
-  const rows = await getSkillRows(workspace);
+/**
+ * Prints each skill with its source and status. The local layer adds its own skills, marked as
+ * local; the shared listing already reports untracked directories.
+ */
+export async function listSkills(
+  shared: Workspace,
+  local: Workspace | undefined,
+  options: { json: boolean }
+) {
+  const localRows = local === undefined ? [] : await getSkillRows(local);
+
+  const rows = [
+    ...(await getSkillRows(shared)),
+    ...localRows.filter((row) => row.status !== "untracked"),
+  ].toSorted((left, right) => left.name.localeCompare(right.name));
 
   if (options.json) {
     Ui.json(rows.map(toJsonRow));
@@ -151,8 +197,9 @@ export async function listSkills(workspace: Workspace, options: { json: boolean 
 
   for (const row of rows) {
     const from = row.declaredIn === undefined ? "" : `  (from ${row.declaredIn})`;
+    const layer = row.local ? "  (local)" : "";
     Ui.print(
-      `${row.name.padEnd(width)}  ${row.status.padEnd(statusWidth)}  ${row.source ?? "-"}${from}`
+      `${row.name.padEnd(width)}  ${row.status.padEnd(statusWidth)}  ${row.source ?? "-"}${from}${layer}`
     );
   }
 }
@@ -166,6 +213,12 @@ export async function removeSkills(workspace: Workspace, names: string[]) {
     throw new UsageError("Name at least one skill to remove.");
   }
 
+  await withLocalState(workspace, async () => {
+    await runRemove(workspace, names);
+  });
+}
+
+async function runRemove(workspace: Workspace, names: string[]) {
   const ownNames = await Promise.all(names.map((name) => hasOwnEntry(workspace, name)));
 
   const unknown = names.filter(
@@ -173,7 +226,7 @@ export async function removeSkills(workspace: Workspace, names: string[]) {
   );
 
   if (unknown.length > 0) {
-    throw new UsageError(`The manifest declares no skill named ${unknown.join(", ")}.`);
+    throw unknownSkills(workspace, unknown);
   }
 
   if (workspace.flags.dryRun) {
@@ -189,6 +242,18 @@ export async function removeSkills(workspace: Workspace, names: string[]) {
     );
 
     return;
+  }
+
+  if (workspace.scope.local) {
+    // The removal plan is checked before the manifest changes, so a refused path leaves it intact.
+    const skills = Object.fromEntries(
+      Object.entries(workspace.manifest.skills).filter(([name]) => !names.includes(name))
+    );
+
+    const candidate = { ...workspace, manifest: { ...workspace.manifest, skills } };
+    const declared = declareSkills(candidate);
+    const options = { force: false, refresh: new Set<string>() };
+    await assertPathsUsable(candidate, await planSkills(candidate, declared, options), declared);
   }
 
   for (const name of names) {
@@ -224,6 +289,7 @@ async function runInstall(workspace: Workspace, options: InstallOptions) {
   const declared = declareSkills(workspace);
   const plan = await planSkills(workspace, declared, options);
   warnAboutHarnesses(plan);
+  await assertPathsUsable(workspace, plan, declared);
 
   if (flags.frozen && plan.problems.length > 0) {
     throw frozenError(plan.problems);
@@ -246,8 +312,20 @@ async function runInstall(workspace: Workspace, options: InstallOptions) {
     warnChangedSources(prepared);
     const isUnchanged = (item: PreparedSkill) => isUpToDate(item);
 
+    if (workspace.scope.local) {
+      await excludeLocalPaths(workspace.scope, getLocalPaths(workspace.scope, declared));
+    } else if (workspace.scope.kind === "project") {
+      // A pruned worktree no longer keeps its paths private, so a shared skill there is published.
+      await dropStaleExclusions(workspace.scope.root);
+    }
+
     const apply = async () => {
       await applySkills(workspace.scope, plan, prepared, { isUnchanged, now: new Date() });
+
+      if (workspace.scope.local) {
+        await releaseLocalPaths(workspace.scope, getReleasedPaths(workspace.scope, plan));
+      }
+
       const names = declared.map((skill) => skill.name);
 
       if (plan.lock.exists || Object.keys(plan.lock.skills).length > 0) {
@@ -265,6 +343,132 @@ async function runInstall(workspace: Workspace, options: InstallOptions) {
       await cache.dispose();
     }
   }
+}
+
+/**
+ * Removes the skills that the local lock still owns although the local manifest no longer declares
+ * them, and changes nothing else. A shared install that runs next may then use their names. Returns
+ * the names that the local layer gives up; a dry run only reports them.
+ */
+export async function pruneSkills(workspace: Workspace): Promise<Set<string>> {
+  return await withLocalState(workspace, async () => await runPrune(workspace));
+}
+
+async function runPrune(workspace: Workspace): Promise<Set<string>> {
+  const { flags } = workspace;
+  const managed = new Set(workspace.lock.skills);
+  const stale = [...managed].filter((name) => workspace.manifest.skills[name] === undefined);
+
+  if (stale.length === 0) {
+    return new Set();
+  }
+
+  if (flags.frozen) {
+    throw frozenError(stale.map((name) => `${name} is in agents.lock but not in the manifest.`));
+  }
+
+  // Only managed entries are planned, so a new or colliding declaration cannot stop the cleanup.
+  const kept = Object.entries(workspace.manifest.skills).filter(([name]) => managed.has(name));
+
+  const candidate: Workspace = {
+    ...workspace,
+    manifest: { ...workspace.manifest, skills: Object.fromEntries(kept) },
+    peer: undefined,
+  };
+
+  const full = await planSkills(candidate, declareSkills(candidate), {
+    force: false,
+    refresh: new Set(),
+  });
+
+  const plan: SkillPlan = {
+    ...full,
+    actions: full.actions.filter((action) => action.kind === "remove"),
+    links: new Map(),
+    unlinks: new Map(),
+  };
+
+  await assertPathsUsable(candidate, plan, []);
+
+  if (flags.dryRun) {
+    printPlan(plan);
+
+    return new Set(stale);
+  }
+
+  await applySkills(workspace.scope, plan, [], { isUnchanged: () => true, now: new Date() });
+  await releaseLocalPaths(workspace.scope, getReleasedPaths(workspace.scope, plan));
+
+  if (plan.lock.exists || Object.keys(plan.lock.skills).length > 0) {
+    await writeSkillsLock(plan.lock);
+  }
+
+  const owned = workspace.lock.skills.filter((name) => !stale.includes(name));
+  await saveLock(workspace, { ...workspace.lock, skills: owned });
+
+  return new Set(stale);
+}
+
+/**
+ * Checks, before anything is written, every path that the local layer's plan removes or writes. It
+ * never deletes or writes a path that Git tracks or stages, or one behind a linked directory.
+ */
+async function assertPathsUsable(workspace: Workspace, plan: SkillPlan, declared: DeclaredSkill[]) {
+  const { scope } = workspace;
+
+  if (scope.local) {
+    await assertPrivatePaths(scope, getRemovedPaths(scope, plan), "remove");
+    // The real run lists these paths in info/exclude. A dry run checks that Git would then ignore them.
+    await assertExcludable(scope, getLocalPaths(scope, declared));
+  }
+}
+
+/** The paths that the plan deletes: removed skills and dropped harness copies, as they are now. */
+function getRemovedPaths(scope: Scope, plan: SkillPlan) {
+  const removed = plan.actions.flatMap((action) =>
+    action.kind === "remove" ? getSkillPaths(scope, action.name, action.holders) : []
+  );
+
+  const unlinked = [...plan.unlinks].flatMap(([name, adapters]) =>
+    getSkillPaths(scope, name, adapters).slice(1)
+  );
+
+  return [...new Set([...removed, ...unlinked])];
+}
+
+/**
+ * Everything the local layer writes: its manifest and locks, and each skill's canonical copy and
+ * harness links. The skill paths are the same as in the shared layer, so each is excluded by name.
+ */
+function getLocalPaths(scope: Scope, declared: DeclaredSkill[]) {
+  const files = [manifestPath(scope), agentsLockPath(scope), skillsLockPath(scope)];
+
+  const skills = declared.flatMap((skill) =>
+    getSkillPaths(scope, skill.name, [...skill.targets, ...skill.declaredTargets])
+  );
+
+  return [...new Set([...files, ...skills])];
+}
+
+/** Paths of skills that the local layer removed, or removed from a harness. */
+function getReleasedPaths(scope: Scope, plan: SkillPlan) {
+  const removed = plan.actions.flatMap((action) =>
+    action.kind === "remove" ? getSkillPaths(scope, action.name, AllAdapters) : []
+  );
+
+  const unlinked = [...plan.unlinks].flatMap(([name, adapters]) =>
+    getSkillPaths(scope, name, adapters).slice(1)
+  );
+
+  return [...removed, ...unlinked];
+}
+
+function unknownSkills(workspace: Workspace, names: string[]) {
+  const hints = names.map((name) => describePeerName(workspace, "skills", name)).join("");
+
+  return new UsageError(
+    `${workspace.manifestFile} declares no skill named ${names.join(", ")}.${hints}`
+  );
 }
 
 /** Warns when a mutable source can no longer restore its locked content. */
@@ -484,6 +688,7 @@ export async function getSkillRows(workspace: Workspace): Promise<SkillRow[]> {
 
       return {
         declaredIn: isOwn ? undefined : location,
+        local: workspace.scope.local !== undefined,
         name,
         source: describeSource(item.entry),
         status: await getSkillState(scope, lock, item),
@@ -499,12 +704,19 @@ export async function getSkillRows(workspace: Workspace): Promise<SkillRow[]> {
   ]);
 
   const untrackedRows = [...untrackedNames].flatMap((name): SkillRow[] => {
-    if (declaredNames.has(name) || managed.has(name)) {
+    // A name of the other manifest is not untracked here, and must never be offered for import.
+    if (declaredNames.has(name) || managed.has(name) || workspace.peer?.skills.has(name)) {
       return [];
     }
 
     return [
-      { declaredIn: undefined, name, source: lock.skills[name]?.source, status: "untracked" },
+      {
+        declaredIn: undefined,
+        local: false,
+        name,
+        source: lock.skills[name]?.source,
+        status: "untracked",
+      },
     ];
   });
 
@@ -518,9 +730,11 @@ function describeSource(entry: SkillEntry) {
 }
 
 function toJsonRow(row: SkillRow): ConfigTable {
-  const optional = Object.entries({ declaredIn: row.declaredIn, source: row.source }).filter(
-    ([, value]) => value !== undefined
-  );
+  const optional = Object.entries({
+    declaredIn: row.declaredIn,
+    local: row.local ? true : undefined,
+    source: row.source,
+  }).filter(([, value]) => value !== undefined);
 
   return { name: row.name, status: row.status, ...Object.fromEntries(optional) };
 }

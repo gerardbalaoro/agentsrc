@@ -166,7 +166,8 @@ entry's `agents` field to select agents that can express the server.
 | Codex       | `.codex/config.toml`                                       | `$CODEX_HOME/config.toml`, or `~/.codex/config.toml`.   |
 | OpenCode v2 | `opencode.json`, or an existing supported JSON/JSONC file. | `$XDG_CONFIG_HOME/opencode/`, or `~/.config/opencode/`. |
 
-Claude Code global configuration respects `CLAUDE_CONFIG_DIR` when set.
+Claude Code global configuration respects `CLAUDE_CONFIG_DIR` when set. For servers in the local
+manifest, see [local configuration](configuration.md#private-files).
 
 agentsrc records MCP hashes and resolved package versions in `.agents/agents.lock`. Commit it with
 the manifest. Team-owned agent configuration can also be committed after checking for literal

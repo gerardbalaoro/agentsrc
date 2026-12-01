@@ -41,10 +41,40 @@ export function isVersionInRange(version: string, range: string | undefined) {
   return range === undefined || semver.satisfies(version, range);
 }
 
-async function fetchPackument(name: string) {
+/**
+ * Recently fetched documents by URL. A run that plans before it applies, such as a sync that
+ * checks the local layer first, then resolves the same versions both times. An entry expires
+ * soon, so a long interactive session still sees new releases.
+ */
+const Packuments = new Map<string, { at: number; pending: Promise<Packument> }>();
+const PackumentLifetime = 60_000;
+
+type Packument = z.infer<typeof PackumentSchema>;
+
+function fetchPackument(name: string) {
   const registry = (process.env.npm_config_registry ?? DefaultRegistry).replace(/\/+$/u, "");
   // A scoped name keeps its `@` and encodes only the slash, as the registry expects.
   const url = `${registry}/${name.replace("/", "%2F")}`;
+  const cached = Packuments.get(url);
+
+  if (cached !== undefined && Date.now() - cached.at < PackumentLifetime) {
+    return cached.pending;
+  }
+
+  const pending = downloadPackument(url, name);
+  Packuments.set(url, { at: Date.now(), pending });
+
+  // A failed download is not kept, so the next attempt tries again.
+  pending.catch(() => {
+    if (Packuments.get(url)?.pending === pending) {
+      Packuments.delete(url);
+    }
+  });
+
+  return pending;
+}
+
+async function downloadPackument(url: string, name: string) {
   const response = await fetchRegistry(url, name);
 
   if (response.status === 404) {

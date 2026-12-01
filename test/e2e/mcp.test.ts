@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmod, lstat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
-import type { Sandbox } from "#test/support/cli.ts";
 import { serveRegistry } from "#test/support/registry.ts";
+import { stub } from "#test/support/stub.ts";
 import { readFileText, writeFiles } from "#test/support/temp.ts";
 
 const registry = serveRegistry({
@@ -382,31 +382,6 @@ command = "db"
   expect(await readFileText(sandbox.project, ".mcp.json")).toBe(original);
 });
 
-async function stub(sandbox: Sandbox, name: string, body: string) {
-  const bin = path.join(sandbox.home, "bin");
-
-  if (process.platform === "win32") {
-    // A real executable exercises PATH lookup without relying on POSIX shebangs or cmd shims.
-    const source = path.join(bin, `${name}.cjs`);
-    await writeFiles(bin, { [`${name}.cjs`]: body });
-
-    const result = await Bun.build({
-      compile: { aot: true, outfile: path.join(bin, `${name}.exe`), trim: true },
-      entrypoints: [source],
-      minify: true,
-    });
-
-    if (!result.success) {
-      throw new AggregateError(result.logs, `Failed to compile the ${name} test executable.`);
-    }
-  } else {
-    await writeFiles(bin, { [name]: `#!/usr/bin/env node\n${body}\n` });
-    await chmod(path.join(bin, name), 0o755);
-  }
-
-  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
-}
-
 test("old excluded OpenCode is never probed; selected old OpenCode fails before any harness write", async () => {
   const sandbox = await createProject('agents = ["claude-code"]\n[mcp.db]\ncommand = "db"\n');
 
@@ -539,4 +514,27 @@ fs.writeFileSync(file, JSON.stringify(config));
   const calls = await readFileText(sandbox.home, "argv.jsonl");
   expect(JSON.parse(calls.trim())).toEqual(["mcp", "remove", "--scope", "user", "--", "--help"]);
   expect(JSON.parse(await readFileText(sandbox.home, ".claude.json")).mcpServers).toEqual({});
+});
+
+test("dropping the last harness still removes its servers, and dry and frozen runs report it", async () => {
+  const sandbox = await createProject('agents = ["codex"]\n[mcp.team]\ncommand = "team"\n');
+  const first = await sandbox.agents(["mcp", "install"], env);
+  expect(first.code).toBe(0);
+  expect(await readFileText(sandbox.project, ".codex/config.toml")).toContain("team");
+  await writeFiles(sandbox.project, {
+    ".agents/agents.toml": 'agents = []\n[mcp.team]\ncommand = "team"\n',
+  });
+
+  const frozen = await sandbox.agents(["mcp", "install", "--frozen-lockfile"], env);
+  expect(frozen.code).toBe(1);
+  expect(frozen.stderr).toContain("codex: remove team");
+
+  const dry = await sandbox.agents(["mcp", "install", "--dry-run"], env);
+  expect(dry.code).toBe(0);
+  expect(`${dry.stdout}${dry.stderr}`).toContain("codex: remove team");
+  expect(await readFileText(sandbox.project, ".codex/config.toml")).toContain("team");
+
+  const installed = await sandbox.agents(["mcp", "install"], env);
+  expect(installed.code).toBe(0);
+  expect(await readFileText(sandbox.project, ".codex/config.toml")).not.toContain("team");
 });

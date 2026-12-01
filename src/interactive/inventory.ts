@@ -68,7 +68,7 @@ export async function readInventory(global: boolean, cwd = process.cwd()): Promi
         reportUnsupported: true,
       });
 
-      const found = await discoverImports(workspace.scope);
+      const found = await discoverImports(workspace.scope, workspace.peer);
 
       const skillItems = await Promise.all(
         domainItems(workspace, "skills", skills, found.skills).map(async (item) => {

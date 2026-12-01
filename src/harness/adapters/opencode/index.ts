@@ -11,6 +11,7 @@ import { createOpenCodeUsage } from "#harness/adapters/opencode/usage.ts";
 import { literal, parseImported } from "#harness/import-value.ts";
 import type { Adapter, HarnessServer } from "#harness/registry.ts";
 import { UniversalSkills } from "#harness/universal.ts";
+import { assertIgnoredFile } from "#local/git.ts";
 import type { McpServer } from "#mcp/entry.ts";
 import { formatEnvValue, getLiteral, hasReference } from "#mcp/env.ts";
 import type { EnvValue } from "#mcp/env.ts";
@@ -67,7 +68,14 @@ export const OpenCode: Adapter = {
 
     list: (scope) => listServers(scope),
 
-    prepare: () => requireSupportedVersion(),
+    // The project config may hold shared servers too, so a local server needs it ignored already.
+    async prepare(scope) {
+      if (scope.local) {
+        await assertIgnoredFile(scope, configFile(scope), "OpenCode");
+      }
+
+      await requireSupportedVersion();
+    },
 
     async remove(scope, name) {
       const file = configFile(scope);

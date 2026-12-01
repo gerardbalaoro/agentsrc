@@ -37,7 +37,11 @@ export function createAgentsLock(): AgentsLock {
 
 /** Reads the lock. Returns `undefined` when the scope has none. */
 export async function readAgentsLock(scope: Scope): Promise<AgentsLock | undefined> {
-  const file = agentsLockPath(scope);
+  return await readAgentsLockFile(agentsLockPath(scope));
+}
+
+/** Reads the lock at `file`. Returns `undefined` when there is none. */
+export async function readAgentsLockFile(file: string): Promise<AgentsLock | undefined> {
   const text = await readText(file);
 
   if (text === undefined) {

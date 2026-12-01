@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { access, constants, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +12,15 @@ import { createClaudeUsage } from "#harness/adapters/claude-code/usage.ts";
 import { parseImported } from "#harness/import-value.ts";
 import type { Adapter, HarnessServer } from "#harness/registry.ts";
 import { createLinkedSkills } from "#harness/skill-dirs.ts";
+import {
+  assertUnpublished,
+  claimName,
+  findMainWorktree,
+  findOtherOwner,
+  PruneHint,
+  releaseName,
+  withLocalLock,
+} from "#local/git.ts";
 import type { McpServer } from "#mcp/entry.ts";
 import { formatEnvValue } from "#mcp/env.ts";
 import type { EnvValue } from "#mcp/env.ts";
@@ -24,6 +34,12 @@ import { readText } from "#util/read-text.ts";
 const run = promisify(execFile);
 const ServersKey = "mcpServers";
 
+/** The registry namespace of local servers, which every project in a repository shares. */
+const ClaimNamespace = "claude-code:mcp";
+
+const MissingCli =
+  "The `claude` command is not on PATH. agentsrc needs it to change Claude Code's global and local MCP servers.";
+
 export const ClaudeCode: Adapter = {
   detect: (scope) =>
     scope?.kind === "project"
@@ -33,31 +49,49 @@ export const ClaudeCode: Adapter = {
   id: "claude-code",
 
   mcp: {
-    location: (scope) => (scope.kind === "global" ? userFile() : projectFile(scope)),
+    location: (scope) => {
+      if (scope.local) {
+        return `${userFile()} (local scope of ${scope.local.repository})`;
+      }
+
+      return scope.kind === "global" ? userFile() : projectFile(scope);
+    },
     import: importServer,
     async add(scope, server) {
       const config = render(server);
+      const cliScope = getCliScope(scope);
 
-      if (scope.kind === "global") {
-        // `~/.claude.json` also holds the application's live state, so only the CLI writes it.
-        await removeUserServer(server.name);
-        await claude([
-          "mcp",
-          "add-json",
-          "--scope",
-          "user",
-          "--",
-          server.name,
-          JSON.stringify(config),
-        ]);
+      if (cliScope !== undefined) {
+        const write = async () => {
+          // Every worktree of a repository shares the local servers, so one claims a name first.
+          if (scope.local) {
+            await claimName(scope, ClaimNamespace, server.name);
+          }
 
-        const installed = await listServers(scope);
+          try {
+            // `~/.claude.json` also holds the application's live state, so only the CLI writes it.
+            await removeStoredServer(scope, server.name);
+            await claude(
+              ["mcp", "add-json", "--scope", cliScope, "--", server.name, JSON.stringify(config)],
+              scope.root
+            );
+          } catch (error) {
+            await releaseUnstored(scope, server.name);
 
-        if (!installed.some((item) => item.name === server.name)) {
-          throw new OperationError(`Claude Code did not store MCP server ${server.name}.`);
-        }
+            throw error;
+          }
 
-        return "Claude Code user config";
+          if (!(await isStored(scope, server.name))) {
+            await releaseUnstored(scope, server.name);
+
+            throw new OperationError(`Claude Code did not store MCP server ${server.name}.`);
+          }
+        };
+
+        // Another project waits until the claim and the server it guards are both in place.
+        await (scope.local ? withLocalLock(scope, write) : write());
+
+        return `Claude Code ${cliScope} config`;
       }
 
       const file = projectFile(scope);
@@ -75,19 +109,62 @@ export const ClaudeCode: Adapter = {
 
     list: (scope) => listServers(scope),
 
+    /**
+     * A local server lives in Claude Code's config, which must stay out of Git, and its name must
+     * not belong to the local manifest of another worktree of the repository.
+     */
+    async prepare(scope, names) {
+      // Only the CLI writes `~/.claude.json`, so it must be there before any harness changes.
+      if (getCliScope(scope) !== undefined) {
+        await assertCliAvailable();
+      }
+
+      if (!scope.local) {
+        return;
+      }
+
+      await assertUnpublished(userFile(), "Claude Code's config file");
+      await assertUnpublished(path.join(configDir(), "backups"), "Claude Code's backup directory");
+
+      for (const name of names) {
+        // oxlint-disable-next-line no-await-in-loop
+        const owner = await findOtherOwner(scope, ClaimNamespace, name);
+
+        if (owner !== undefined) {
+          throw new OperationError(
+            `Claude Code shares local MCP servers between every project and worktree of a repository, and ${name} belongs to the local manifest of the project ${owner}. Use another name.${PruneHint}`
+          );
+        }
+      }
+    },
+
     async remove(scope, name) {
-      if (scope.kind === "global") {
-        await removeUserServer(name);
+      if (getCliScope(scope) === undefined) {
+        const file = projectFile(scope);
+        const text = await readText(file);
+
+        if (text !== undefined) {
+          await writeFileAtomic(file, removeJsonValue(text, [ServersKey, name]));
+        }
 
         return;
       }
 
-      const file = projectFile(scope);
-      const text = await readText(file);
+      if (!scope.local) {
+        await removeStoredServer(scope, name);
 
-      if (text !== undefined) {
-        await writeFileAtomic(file, removeJsonValue(text, [ServersKey, name]));
+        return;
       }
+
+      await withLocalLock(scope, async () => {
+        // A server that another project's local manifest owns stays where it is.
+        if ((await findOtherOwner(scope, ClaimNamespace, name)) !== undefined) {
+          return;
+        }
+
+        await removeStoredServer(scope, name);
+        await releaseName(scope, ClaimNamespace, name);
+      });
     },
 
     render,
@@ -102,54 +179,133 @@ export const ClaudeCode: Adapter = {
   ),
 };
 
+/**
+ * `CLAUDE_CONFIG_DIR` as an absolute path, or nothing when it is unset. A relative value is
+ * resolved against the directory that agentsrc runs in. The CLI receives that absolute path, so
+ * it writes where agentsrc reads and checks, although it runs from the project root.
+ */
+function getConfigEnv() {
+  const value = process.env.CLAUDE_CONFIG_DIR;
+
+  return value === undefined || value === "" ? undefined : path.resolve(value);
+}
+
 function configDir() {
-  return process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude");
+  return getConfigEnv() ?? path.join(homedir(), ".claude");
 }
 
 function projectFile(scope: Scope) {
   return path.join(scope.root, ".mcp.json");
 }
 
-/** The file that holds user-scope servers. agentsrc reads it and never writes it. */
+/**
+ * The Claude Code scope that the CLI writes. Claude Code keeps user servers, and local servers
+ * under the repository's main worktree, in `~/.claude.json`. A shared project uses `.mcp.json`.
+ */
+function getCliScope(scope: Scope) {
+  if (scope.local) {
+    return "local";
+  }
+
+  return scope.kind === "global" ? "user" : undefined;
+}
+
+/** The file that holds user-scope and local-scope servers. agentsrc reads it and never writes it. */
 function userFile() {
-  return path.join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), ".claude.json");
+  return path.join(getConfigEnv() ?? homedir(), ".claude.json");
 }
 
 async function listServers(scope: Scope): Promise<HarnessServer[]> {
-  const file = scope.kind === "global" ? userFile() : projectFile(scope);
+  const isStoredByCli = getCliScope(scope) !== undefined;
+  const file = isStoredByCli ? userFile() : projectFile(scope);
   const text = await readText(file);
 
   if (text === undefined || text.trim() === "") {
     return [];
   }
 
-  const servers = getValue(parseJson(text, file), [ServersKey]);
+  // Claude Code keys the local servers of every worktree by the repository's main worktree.
+  const keys = scope.local
+    ? ["projects", await findMainWorktree(scope.local.repository), ServersKey]
+    : [ServersKey];
+
+  const servers = getValue(parseJson(text, file), keys);
 
   if (!isTable(servers)) {
     return [];
   }
 
-  return Object.entries(servers).map(([name, config]) => ({ config, name }));
+  return Object.entries(servers).map(([name, config]) => ({
+    config: isStoredByCli ? withoutEmptyArgs(config) : config,
+    name,
+  }));
 }
 
-async function removeUserServer(name: string) {
-  const servers = await listServers({ kind: "global", root: homedir() });
+/** The CLI stores `args: []` for a server without arguments; the rendered entry leaves it out. */
+function withoutEmptyArgs(config: HarnessServer["config"]) {
+  if (!isTable(config) || !Array.isArray(config.args) || config.args.length > 0) {
+    return config;
+  }
 
-  if (servers.some((server) => server.name === name)) {
-    await claude(["mcp", "remove", "--scope", "user", "--", name]);
+  return Object.fromEntries(Object.entries(config).filter(([key]) => key !== "args"));
+}
+
+async function isStored(scope: Scope, name: string) {
+  const servers = await listServers(scope);
+
+  return servers.some((server) => server.name === name);
+}
+
+/** Gives up the claim on a local server that a failed add did not store. */
+async function releaseUnstored(scope: Scope, name: string) {
+  if (scope.local && !(await isStored(scope, name))) {
+    await releaseName(scope, ClaimNamespace, name);
   }
 }
 
-async function claude(args: string[]) {
+async function removeStoredServer(scope: Scope, name: string) {
+  const cliScope = getCliScope(scope);
+
+  if (cliScope !== undefined && (await isStored(scope, name))) {
+    await claude(["mcp", "remove", "--scope", cliScope, "--", name], scope.root);
+  }
+}
+
+/** Fails when no `claude` executable is on PATH. Runs nothing. */
+async function assertCliAvailable() {
+  const names = process.platform === "win32" ? ["claude.exe"] : ["claude"];
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter((dir) => dir !== "");
+  const candidates = dirs.flatMap((dir) => names.map((name) => path.resolve(dir, name)));
+  const found = await Promise.all(candidates.map((file) => isExecutable(file)));
+
+  if (!found.includes(true)) {
+    throw new OperationError(MissingCli);
+  }
+}
+
+async function isExecutable(file: string) {
   try {
-    await run("claude", args);
+    const stats = await stat(file);
+    await access(file, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+
+    return stats.isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function claude(args: string[], cwd: string) {
+  const { CLAUDE_CONFIG_DIR: _relative, ...inherited } = process.env;
+  const config = getConfigEnv();
+  const env = config === undefined ? inherited : { ...inherited, CLAUDE_CONFIG_DIR: config };
+
+  try {
+    await run("claude", args, { cwd, env });
   } catch (error) {
     const isMissing = error instanceof Error && "code" in error && error.code === "ENOENT";
 
     if (isMissing) {
-      throw new OperationError(
-        "The `claude` command is not on PATH. agentsrc needs it to change Claude Code's global MCP servers."
-      );
+      throw new OperationError(MissingCli);
     }
 
     const reason = error instanceof Error ? error.message : String(error);

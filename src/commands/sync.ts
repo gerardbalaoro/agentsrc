@@ -1,17 +1,42 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, InstallFlagDefs, openWorkspace } from "#commands/flags.ts";
+import {
+  CommonFlagDefs,
+  InstallFlagDefs,
+  openLocalLayer,
+  openWorkspace,
+  preflightServers,
+  pruneLocalLayer,
+} from "#commands/flags.ts";
 import { installServers } from "#mcp/index.ts";
 import { installSkills } from "#skills/index.ts";
+import { withLocalState } from "#workspace.ts";
 
 export const SyncCommand = defineCommand(
   "sync",
-  { description: "Install skills, then MCP servers, from the manifest" },
+  {
+    description:
+      "Install skills, then MCP servers, from the manifest. A project also applies its local manifest.",
+  },
   (command) =>
     command.flags({ ...CommonFlagDefs, ...InstallFlagDefs }).action(async ({ flags }) => {
-      const workspace = await openWorkspace(flags);
+      const shared = await openWorkspace(flags);
       const options = { force: flags.force ?? false };
-      await installSkills(workspace, options);
-      await installServers(workspace, options);
+
+      // No other run changes the local layer between the preflight and the steps it checked.
+      await withLocalState(shared, async () => {
+        await pruneLocalLayer(shared, { mcp: true, skills: true });
+        await installSkills(shared, options);
+        // A local server that cannot be written stops the run before the shared one is removed.
+        await preflightServers(shared, options);
+        await installServers(shared, options);
+        // The local layer is read after the shared install, so it sees the shared names as they are now.
+        const local = await openLocalLayer(shared);
+
+        if (local !== undefined) {
+          await installSkills(local, options);
+          await installServers(local, options);
+        }
+      });
     })
 );

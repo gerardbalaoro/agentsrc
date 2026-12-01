@@ -289,3 +289,43 @@ test("repair previews warn when a mutable source cannot restore its locked conte
     "source no longer matches the locked content"
   );
 });
+
+test("the shared inventory never offers entries of the local manifest for import", async () => {
+  const root = await createTempDir();
+  await writeFiles(root, {
+    ".agents/agents.toml": 'agents = ["codex"]\n',
+    ".agents/agents.local.toml":
+      '[skills]\nalpha = "./sources/alpha"\n[mcp.private-db]\ncommand = "db"\n',
+    ".agents/agents.local.lock":
+      '{"version":1,"skills":["alpha"],"mcp":{"private-db":{"hash":"x"}}}',
+    ".agents/skills/alpha/SKILL.md": Skill("alpha"),
+    ".agents/skills/stray/SKILL.md": Skill("stray"),
+    ".codex/config.toml":
+      '[mcp_servers.private-db]\ncommand = "db"\n[mcp_servers.team]\ncommand = "team"\n',
+  });
+
+  const inventory = await readInventory(false, root);
+
+  expect(inventory.items.map((item) => item.id)).toEqual([
+    "mcp:import:codex:team",
+    "skills:import:shared:stray",
+  ]);
+});
+
+test("a shared import preview is refused after the local manifest takes the name", async () => {
+  const root = await createTempDir();
+  await writeFiles(root, {
+    ".agents/agents.toml": 'agents = ["codex"]\n',
+    ".agents/skills/stray/SKILL.md": Skill("stray"),
+  });
+
+  const inventory = await readInventory(false, root);
+  const selected = inventory.items.filter((item) => item.id === "skills:import:shared:stray");
+  const batch = await prepareBatch(inventory, "import", selected);
+  expect(batch.problems).toEqual([]);
+
+  await writeFiles(root, { ".agents/agents.local.toml": '[skills]\nstray = "./sources/stray"\n' });
+
+  await expect(applyBatch(batch)).rejects.toThrow("changed after this preview");
+  expect(await readFileText(root, ".agents/agents.toml")).toBe('agents = ["codex"]\n');
+});

@@ -18,4 +18,4 @@ const workspace = await loadWorkspace(
 
 await (command === "install"
   ? installSkills(workspace, { force: false })
-  : listSkills(workspace, { json: true }));
+  : listSkills(workspace, undefined, { json: true }));

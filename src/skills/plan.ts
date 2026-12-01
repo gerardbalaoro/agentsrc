@@ -6,6 +6,7 @@ import { AllAdapters, selectAdapters } from "#harness/registry.ts";
 import type { Adapter } from "#harness/registry.ts";
 import { isOwnedSkill } from "#harness/skill-dirs.ts";
 import { UniversalSkills } from "#harness/universal.ts";
+import { findForeignExclusions } from "#local/git.ts";
 import {
   collectSkillFiles,
   computeLegacySkillFolderHash,
@@ -26,6 +27,7 @@ import {
 import { getLockSource, getLockSourceType, parseSource, sanitizeSubpath } from "#skills/source.ts";
 import type { ParsedSource } from "#skills/source.ts";
 import { Ui } from "#ui.ts";
+import { assertOwnNames } from "#workspace.ts";
 import type { Workspace } from "#workspace.ts";
 
 /** A skill that the resolved manifest declares. */
@@ -123,7 +125,9 @@ export async function planSkills(
   declared: DeclaredSkill[],
   options: { force: boolean; refresh: Set<string> }
 ): Promise<SkillPlan> {
+  assertOwnNames(workspace, "skills");
   const { scope } = workspace;
+  await assertSharedPathsFree(scope, declared);
   const lock = await loadSkillsLock(scope);
   const managed = new Set(workspace.lock.skills);
 
@@ -139,8 +143,12 @@ export async function planSkills(
       skill.targets.map((adapter) => adapter.skills.find(scope, skill.name))
     );
 
+    // A dry run keeps the files of a name that the other layer gave up earlier in this command.
+    const isReleased = workspace.released?.skills.has(skill.name) === true;
+
     if (
       !options.force &&
+      !isReleased &&
       !managed.has(skill.name) &&
       (lock.skills[skill.name] !== undefined ||
         hasCanonical ||
@@ -268,6 +276,36 @@ export async function getSkillState(scope: Scope, lock: SkillsLock, skill: Decla
   }
 
   return canonical === "modified" || states.includes("modified") ? "modified" : "ok";
+}
+
+/** The canonical copy of a skill, then its copy or link in each harness with its own directory. */
+export function getSkillPaths(scope: Scope, name: string, adapters: Adapter[]) {
+  const linked = adapters.filter((adapter) => adapter.skills !== UniversalSkills);
+  const dirs = new Set(linked.map((adapter) => path.join(adapter.skills.directory(scope), name)));
+
+  return [getCanonicalDir(scope, name), ...dirs];
+}
+
+/**
+ * Fails when the local manifest of another worktree keeps the path of a shared skill out of Git.
+ * Every worktree reads the same `info/exclude`, so the shared skill would never be published.
+ */
+async function assertSharedPathsFree(scope: Scope, declared: DeclaredSkill[]) {
+  if (scope.local || scope.kind !== "project") {
+    return;
+  }
+
+  const files = declared.flatMap((skill) =>
+    getSkillPaths(scope, skill.name, [...skill.targets, ...skill.declaredTargets])
+  );
+
+  const [first] = await findForeignExclusions(scope.root, files);
+
+  if (first !== undefined) {
+    throw new OperationError(
+      `Git ignores ${first.file}, because the local manifest of the project ${first.owner} keeps it private, and every project and worktree shares info/exclude. Remove the skill there with \`arc skills remove --local\`, or rename the shared skill.`
+    );
+  }
 }
 
 /** The canonical copy of a skill: `.agents/skills/<name>`. */

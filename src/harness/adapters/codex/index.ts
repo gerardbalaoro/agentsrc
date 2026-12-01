@@ -9,6 +9,7 @@ import { createCodexUsage } from "#harness/adapters/codex/usage.ts";
 import { literal, parseImported } from "#harness/import-value.ts";
 import type { Adapter, HarnessServer } from "#harness/registry.ts";
 import { UniversalSkills } from "#harness/universal.ts";
+import { assertIgnoredFile } from "#local/git.ts";
 import type { McpServer, RemoteServer, StdioServer } from "#mcp/entry.ts";
 import { getLiteral, getReference, hasReference } from "#mcp/env.ts";
 import type { EnvValue } from "#mcp/env.ts";
@@ -54,6 +55,13 @@ export const Codex: Adapter = {
     },
 
     list: (scope) => listServers(scope),
+
+    // The project config may hold shared servers too, so a local server needs it ignored already.
+    async prepare(scope) {
+      if (scope.local) {
+        await assertIgnoredFile(scope, configFile(scope), "Codex");
+      }
+    },
 
     async remove(scope, name) {
       const file = configFile(scope);

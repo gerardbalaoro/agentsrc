@@ -67,6 +67,19 @@ package = "npm:@upstash/context7-mcp"
 Use `extends` to share configuration from local files or URLs. See the
 [configuration overview](docs/configuration.md) for scope, agent selection, and inheritance.
 
+### Local Configuration
+
+Use `--local` to keep skills and MCP servers private to your checkout. agentsrc writes them to
+`.agents/agents.local.toml` and keeps their files out of Git:
+
+```bash
+arc skills add vercel-labs/agent-skills --local
+arc sync
+```
+
+`arc sync` applies the shared and local manifests. See
+[local configuration](docs/configuration.md#local-configuration).
+
 ### Global Scope
 
 Use the `-g` flag to manage `~/.agents/agents.toml` and install skills and servers for use across

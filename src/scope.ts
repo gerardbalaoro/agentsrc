@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -7,10 +7,17 @@ export interface Scope {
   kind: "project" | "global";
   /** The project root, or the home directory in global scope. */
   root: string;
+  /**
+   * Set for the private layer of a project checkout. Its manifest and locks are separate files that
+   * Git must not publish. `repository` is the top level of the Git work tree that holds the project.
+   */
+  local?: { repository: string };
 }
 
 const AgentsDir = ".agents";
 const ManifestName = "agents.toml";
+const LocalManifestName = "agents.local.toml";
+const LocalLockName = "agents.local.lock";
 
 export function resolveScope(options: { global: boolean; cwd: string }): Scope {
   if (options.global) {
@@ -21,11 +28,23 @@ export function resolveScope(options: { global: boolean; cwd: string }): Scope {
 }
 
 export function manifestPath(scope: Scope) {
-  return path.join(scope.root, AgentsDir, ManifestName);
+  return scope.local
+    ? localManifestPath(scope.root)
+    : path.join(scope.root, AgentsDir, ManifestName);
 }
 
 export function agentsLockPath(scope: Scope) {
-  return path.join(scope.root, AgentsDir, "agents.lock");
+  return scope.local ? localLockPath(scope.root) : path.join(scope.root, AgentsDir, "agents.lock");
+}
+
+/** The private manifest of the project checkout at `root`. */
+export function localManifestPath(root: string) {
+  return path.join(root, AgentsDir, LocalManifestName);
+}
+
+/** The lock of the private manifest, which records what that manifest owns. */
+export function localLockPath(root: string) {
+  return path.join(root, AgentsDir, LocalLockName);
 }
 
 export function skillsDir(scope: Scope) {
@@ -33,6 +52,10 @@ export function skillsDir(scope: Scope) {
 }
 
 export function skillsLockPath(scope: Scope) {
+  if (scope.local) {
+    return path.join(scope.root, AgentsDir, "skills-lock.local.json");
+  }
+
   if (scope.kind === "project") {
     return path.join(scope.root, "skills-lock.json");
   }
@@ -46,7 +69,28 @@ export function skillsLockPath(scope: Scope) {
   return path.join(scope.root, AgentsDir, ".skill-lock.json");
 }
 
-/** The nearest ancestor that holds a manifest, or `cwd` when there is none. */
+/** True when `file` exists. A link counts even when it points nowhere. */
+export function hasEntry(file: string) {
+  try {
+    lstatSync(file);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasManifest(dir: string) {
+  return [ManifestName, LocalManifestName, LocalLockName].some((name) =>
+    hasEntry(path.join(dir, AgentsDir, name))
+  );
+}
+
+/**
+ * The nearest ancestor that holds a shared or local manifest, or a local lock, or `cwd` when there
+ * is none. A checkout with only a local layer is still found from a subdirectory, even after its
+ * local manifest was deleted, so that the lock's entries can be cleaned up.
+ */
 function findProjectRoot(cwd: string) {
   const start = path.resolve(cwd);
   const home = homedir();
@@ -54,7 +98,7 @@ function findProjectRoot(cwd: string) {
 
   while (true) {
     // `~/.agents/agents.toml` is the global manifest, never a project manifest.
-    if (dir !== home && existsSync(path.join(dir, AgentsDir, ManifestName))) {
+    if (dir !== home && hasManifest(dir)) {
       return dir;
     }
 
