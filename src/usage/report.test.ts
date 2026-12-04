@@ -162,6 +162,20 @@ test("a narrow terminal moves each reset time to its own line", () => {
   ]);
 });
 
+test("a window with no known reset shows no reset text, even in a narrow terminal", () => {
+  const snapshot: Snapshot = {
+    ...Example,
+    windows: [{ label: "5h", usedPercent: 0, resetsAt: null }],
+  };
+
+  for (const columns of [Number.POSITIVE_INFINITY, 20]) {
+    const output = formatReport(createReport(snapshot, Now), Now, { columns });
+
+    expect(output.split("\n")[0]).toBe("5h  ████████  100% left");
+    expect(output).not.toMatch(/Resets in|Reset unknown/u);
+  }
+});
+
 test("raw reset names read as the limits they restore", () => {
   expect(creditLabel({ label: "five_hour" })).toBe("5h reset");
   expect(creditLabel({ label: "seven_day_opus" })).toBe("Weekly Opus reset");

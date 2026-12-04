@@ -37,5 +37,7 @@ export interface UsageAccount {
 
 export interface UsageSource {
   provider: string;
+  /** Other names that select this source in `arc usage`, such as a CLI's command name. */
+  aliases?: string[];
   connect: () => Promise<UsageAccount | null>;
 }

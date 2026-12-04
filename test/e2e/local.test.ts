@@ -66,6 +66,9 @@ const HarnessIdsByName = new Map([
   ["Claude Code", "claude-code"],
   ["Codex", "codex"],
   ["OpenCode", "opencode"],
+  ["Antigravity", "antigravity"],
+  ["Pi", "pi"],
+  ["oh-my-pi", "oh-my-pi"],
 ]);
 
 function getSign(verb: string) {

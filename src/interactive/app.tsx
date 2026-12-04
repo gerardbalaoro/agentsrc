@@ -2,6 +2,7 @@ import { render, useApp, useInput, useWindowSize } from "ink";
 import type { Key } from "ink";
 import { useEffect, useReducer, useRef, useState } from "react";
 
+import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
 import { createAddForm, discoverAdditions } from "#interactive/add.ts";
 import type { AddForm } from "#interactive/add.ts";
@@ -394,7 +395,7 @@ export function Manager({ initialGlobal, cwd }: ManagerProps) {
   }
 
   function filterHarness() {
-    const choices: (HarnessId | undefined)[] = [undefined, "claude-code", "codex", "opencode"];
+    const choices: (HarnessId | undefined)[] = [undefined, ...HarnessIds];
     setHarness(choices[(choices.indexOf(harness) + 1) % choices.length]);
     setCursor(0);
   }

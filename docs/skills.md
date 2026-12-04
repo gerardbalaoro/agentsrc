@@ -76,10 +76,12 @@ copy = true
 | `copy`   | Copy into agent skill directories instead of linking. Defaults to `false`.                |
 
 The shared copy always lives in `.agents/skills/<name>`. When linking fails, agentsrc falls back to
-copying. `copy` does not change the location used by Codex and OpenCode.
+copying. `copy` does not change the location used by Codex, OpenCode, Pi, oh-my-pi, and Antigravity
+in a project.
 
-An empty agent selection does not hide an installed skill from Codex or OpenCode: both read
-`.agents/skills` directly. See [agent selection](configuration.md#agent-selection).
+An empty agent selection does not hide an installed project skill from Codex, OpenCode, Pi,
+oh-my-pi, or Antigravity: they read `.agents/skills` directly. See
+[agent selection](configuration.md#agent-selection).
 
 ## Sources
 
@@ -160,8 +162,10 @@ create a skill template. Discover skills at [skills.sh](https://skills.sh).
 ## Files and Ownership
 
 Project skills live in `.agents/skills/<name>`. Claude Code receives links or copies in
-`.claude/skills/`; Codex and OpenCode read the shared directory. `skills-lock.json` records sources
-and content hashes. Commit it with the manifest and `.agents/agents.lock`, which tracks ownership.
+`.claude/skills/`; Codex, OpenCode, Pi, oh-my-pi, and Antigravity read the shared directory. Pi and
+oh-my-pi also read `~/.agents/skills/` globally. Global skills for Antigravity are linked or copied
+into `~/.gemini/config/skills/`. `skills-lock.json` records sources and content hashes. Commit it
+with the manifest and `.agents/agents.lock`, which tracks ownership.
 
 An existing Skills CLI lock alone does not make its entries managed by agentsrc. Import and adopt
 them with the steps above. Do not alternate tools to edit managed skills without checking the

@@ -128,6 +128,13 @@ credentials before committing a manifest.
   `PATH`.
 - OpenCode MCP installation requires an OpenCode v2 executable on `PATH`. OpenCode v1 configuration
   is unsupported.
+- Antigravity supports HTTP remote servers, but not SSE. It does not expand environment references,
+  so every value must be literal.
+- Pi supports HTTP remote servers, but not SSE. It expands references only in `env` and `headers`,
+  and loads a project's `.pi/mcp.json` only after you trust the project.
+- oh-my-pi supports HTTP and SSE servers and expands references in every field. It cannot express a
+  literal `${`, or an `env` or `headers` value that starts with `!`, which it would run as a
+  command.
 
 Use `arc mcp list` to inspect compatibility. Installation rejects entries a selected agent cannot
 express.
@@ -160,11 +167,14 @@ entry's `agents` field to select agents that can express the server.
 
 ## Generated Configuration
 
-| Agent       | Project Destination                                        | Global Destination                                      |
-| ----------- | ---------------------------------------------------------- | ------------------------------------------------------- |
-| Claude Code | `.mcp.json`                                                | User configuration managed through the `claude` CLI.    |
-| Codex       | `.codex/config.toml`                                       | `$CODEX_HOME/config.toml`, or `~/.codex/config.toml`.   |
-| OpenCode v2 | `opencode.json`, or an existing supported JSON/JSONC file. | `$XDG_CONFIG_HOME/opencode/`, or `~/.config/opencode/`. |
+| Agent       | Project Destination                                        | Global Destination                                                               |
+| ----------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Claude Code | `.mcp.json`                                                | User configuration managed through the `claude` CLI.                             |
+| Codex       | `.codex/config.toml`                                       | `$CODEX_HOME/config.toml`, or `~/.codex/config.toml`.                            |
+| OpenCode v2 | `opencode.json`, or an existing supported JSON/JSONC file. | `$XDG_CONFIG_HOME/opencode/`, or `~/.config/opencode/`.                          |
+| Antigravity | `.agents/mcp_config.json`                                  | `~/.gemini/config/mcp_config.json`, shared by the Antigravity app, IDE, and CLI. |
+| Pi          | `.pi/mcp.json`                                             | `$PI_CODING_AGENT_DIR/mcp.json`, or `~/.pi/agent/mcp.json`.                      |
+| oh-my-pi    | `.omp/mcp.json`                                            | The active profile's agent directory, such as `~/.omp/agent/mcp.json`.           |
 
 Claude Code global configuration respects `CLAUDE_CONFIG_DIR` when set. For servers in the local
 manifest, see [local configuration](configuration.md#private-files).
