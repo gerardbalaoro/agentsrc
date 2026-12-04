@@ -311,12 +311,16 @@ test("a JSON dry run groups writes by server and exposes target paths without wr
   );
 
   const result = await sandbox.agents(["sync", "--dry-run", "--json"], env);
-  // macOS reports temp paths through their real location, such as /private/var.
-  const project = await realpath(sandbox.project);
+  const report = JSON.parse(result.stdout);
+
+  // The CLI spells the project path the way the OS gives it, such as /private/var on macOS or a
+  // short name on Windows, so the folder it reports is compared by its real path.
+  const project = path.dirname(String(report.changes?.[0]?.targets?.[1]));
 
   expect(result.code).toBe(0);
   expect(result.stderr).toBe("");
-  expect(JSON.parse(result.stdout)).toEqual({
+  expect(await realpath(project)).toBe(await realpath(sandbox.project));
+  expect(report).toEqual({
     dryRun: true,
     changes: [
       {
