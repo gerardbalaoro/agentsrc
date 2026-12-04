@@ -99,7 +99,7 @@ jobs:
             runner: macos-15-intel
             extension: ""
           - platform: macos-arm64
-            runner: macos-15
+            runner: groundbox-macos
             extension: ""
           - platform: windows-x64
             runner: windows-2025

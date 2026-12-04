@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { lstat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
@@ -311,6 +311,8 @@ test("a JSON dry run groups writes by server and exposes target paths without wr
   );
 
   const result = await sandbox.agents(["sync", "--dry-run", "--json"], env);
+  // macOS reports temp paths through their real location, such as /private/var.
+  const project = await realpath(sandbox.project);
 
   expect(result.code).toBe(0);
   expect(result.stderr).toBe("");
@@ -323,10 +325,7 @@ test("a JSON dry run groups writes by server and exposes target paths without wr
         name: "team",
         detail: "team",
         harnesses: ["codex", "claude-code"],
-        targets: [
-          path.join(sandbox.project, ".codex", "config.toml"),
-          path.join(sandbox.project, ".mcp.json"),
-        ],
+        targets: [path.join(project, ".codex", "config.toml"), path.join(project, ".mcp.json")],
       },
     ],
     warnings: [],
