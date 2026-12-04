@@ -70,14 +70,13 @@ export function formatReport(report: Report, now: number, options: FormatOptions
     const tone = allowanceColor(remaining);
     const bar = `${paint(tone, "█".repeat(filled))}${paint("dim", "░".repeat(8 - filled))}`;
     const percentage = paint(["bold", tone], `${String(Math.round(remaining)).padStart(3)}% left`);
-    const reset = window.resetsAt ? `Resets ${countdown(window.resetsAt, now)}` : "Reset unknown";
-
-    const status =
-      window.status === "awaiting_refresh" ? `  ${paint("yellow", "Refresh Due")}` : "";
+    // A window without a known reset shows no reset text.
+    const reset = window.resetsAt && paint("dim", `Resets ${countdown(window.resetsAt, now)}`);
+    const status = window.status === "awaiting_refresh" && paint("yellow", "Refresh Due");
 
     return {
       head: `${(labels[index] ?? "").padEnd(width)}  ${bar}  ${percentage}`,
-      tail: `${paint("dim", reset)}${status}`,
+      tail: [reset, status].filter(Boolean).join("  "),
     };
   });
 
@@ -85,9 +84,13 @@ export function formatReport(report: Report, now: number, options: FormatOptions
     ({ head, tail }) => stringWidth(`${head}  ${tail}`) + BoxPadding <= columns
   );
 
-  const lines = rows.flatMap(({ head, tail }) =>
-    isWide ? [`${head}  ${tail}`] : [head, `${" ".repeat(width + 2)}${tail}`]
-  );
+  const lines = rows.flatMap(({ head, tail }) => {
+    if (tail === "") {
+      return [head];
+    }
+
+    return isWide ? [`${head}  ${tail}`] : [head, `${" ".repeat(width + 2)}${tail}`];
+  });
 
   if (lines.length === 0) {
     lines.push(paint("dim", "No limits reported"));
