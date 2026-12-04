@@ -10,6 +10,8 @@ Keep your agent skills and MCP servers in one configuration file.
 | Codex       | ✅     | ✅          | ✅    |
 | OpenCode v2 | ✅     | ✅          | ✅    |
 | Antigravity | ✅     | ✅          | ✅    |
+| Pi          | ✅     | ✅          | ❌    |
+| oh-my-pi    | ✅     | ✅          | ✅    |
 
 ## Installation
 

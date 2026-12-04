@@ -30,7 +30,7 @@ export function createAddForm(kind: AddForm["kind"], agents: HarnessId[]): AddFo
   const targets = {
     label: "Harnesses",
     value: agents.join(","),
-    hint: "claude-code,codex,opencode,antigravity",
+    hint: HarnessIds.join(","),
   };
 
   const fields =

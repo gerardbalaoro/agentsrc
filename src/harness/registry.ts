@@ -1,7 +1,9 @@
 import { Antigravity } from "#harness/adapters/antigravity/index.ts";
 import { ClaudeCode } from "#harness/adapters/claude-code/index.ts";
 import { Codex } from "#harness/adapters/codex/index.ts";
+import { OhMyPi } from "#harness/adapters/oh-my-pi/index.ts";
 import { OpenCode } from "#harness/adapters/opencode/index.ts";
+import { Pi } from "#harness/adapters/pi/index.ts";
 import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
 import type { McpEntry } from "#manifest/schema.ts";
@@ -73,6 +75,8 @@ export const Adapters = {
   codex: Codex,
   opencode: OpenCode,
   antigravity: Antigravity,
+  pi: Pi,
+  "oh-my-pi": OhMyPi,
 } satisfies Record<HarnessId, Adapter>;
 
 export const AllAdapters: Adapter[] = HarnessIds.map((id) => Adapters[id]);

@@ -1,5 +1,12 @@
 /** Harness ids, as skills.sh spells them. */
-export const HarnessIds = ["claude-code", "codex", "opencode", "antigravity"] as const;
+export const HarnessIds = [
+  "claude-code",
+  "codex",
+  "opencode",
+  "antigravity",
+  "pi",
+  "oh-my-pi",
+] as const;
 
 export type HarnessId = (typeof HarnessIds)[number];
 
@@ -9,6 +16,8 @@ export const HarnessNames = {
   codex: "Codex",
   opencode: "OpenCode",
   antigravity: "Antigravity",
+  pi: "Pi",
+  "oh-my-pi": "oh-my-pi",
 } as const satisfies Record<HarnessId, string>;
 
 /** Joins harness ids as product names in a stable order, such as "Claude Code, Codex". */

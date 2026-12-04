@@ -8,4 +8,6 @@ test("the harness registry exposes supported usage capabilities", () => {
   expect(Adapters.opencode.usage?.provider).toBe("opencode");
   expect(Adapters.antigravity.usage?.provider).toBe("antigravity");
   expect(Adapters.antigravity.usage?.aliases).toEqual(["agy"]);
+  expect(Adapters["oh-my-pi"].usage?.aliases).toEqual(["omp"]);
+  expect(Adapters.pi.usage).toBeUndefined();
 });

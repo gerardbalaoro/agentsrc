@@ -18,7 +18,7 @@ import { resetUsage } from "#usage/reset.ts";
 const HarnessArg = {
   name: "harness",
   type: "string",
-  description: "Harness: claude-code, codex, opencode, or antigravity",
+  description: "Harness: claude-code, codex, opencode, antigravity, or oh-my-pi",
 } as const;
 
 const ResetCommand = defineCommand(
@@ -239,7 +239,7 @@ function selectHarness(value: string) {
 
   if (!adapter?.usage) {
     throw new UsageError(
-      `Usage is unavailable for \`${value}\`. Choose ${AllAdapters.map((item) => item.id).join(", ")}.`
+      `Usage is unavailable for \`${value}\`. Choose ${AllAdapters.flatMap((item) => (item.usage ? [item.id] : [])).join(", ")}.`
     );
   }
 

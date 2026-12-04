@@ -67,7 +67,8 @@ command still returns a nonzero exit code.
 
 ## Agent Selection
 
-Supported IDs are `claude-code`, `codex`, `opencode` (OpenCode v2), and `antigravity`.
+Supported IDs are `claude-code`, `codex`, `opencode` (OpenCode v2), `antigravity`, `pi`, and
+`oh-my-pi`.
 
 An entry's `agents` array replaces the top-level selection for that entry. Without either selection,
 agentsrc uses detected agents. `--agent` limits the result; if the manifest has no selection, the
@@ -168,12 +169,14 @@ Local MCP servers go to these places:
 | Codex       | `.codex/config.toml`, only when Git already ignores it and does not track it.        |
 | OpenCode v2 | The project's OpenCode file, only when Git already ignores it and does not track it. |
 | Antigravity | `.agents/mcp_config.json`, only when Git already ignores it and does not track it.   |
+| Pi          | `.pi/mcp.json`, only when Git already ignores it and does not track it.              |
+| oh-my-pi    | `.omp/mcp.json`, only when Git already ignores it and does not track it.             |
 
-agentsrc does not ignore the Codex, OpenCode, or Antigravity file for you, because the file can also
-hold shared servers. If Git does not ignore it, the command fails before it writes. Ignore the file,
-or use `--agent` to leave that agent out. `--dry-run` runs the same checks. When a server moves from
-the shared manifest to the local one, `arc sync` and `arc mcp install` check both steps first, so a
-failed check leaves the shared server in place.
+agentsrc does not ignore the Codex, OpenCode, Antigravity, Pi, or oh-my-pi file for you, because the
+file can also hold shared servers. If Git does not ignore it, the command fails before it writes.
+Ignore the file, or use `--agent` to leave that agent out. `--dry-run` runs the same checks. When a
+server moves from the shared manifest to the local one, `arc sync` and `arc mcp install` check both
+steps first, so a failed check leaves the shared server in place.
 
 Claude Code keys local servers by the repository's main worktree. All worktrees and project
 subdirectories of one repository share them. A server name belongs to the local manifest of the

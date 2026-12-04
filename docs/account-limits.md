@@ -5,9 +5,9 @@ This command works independently of skill and MCP configuration.
 
 ## Check Allowances
 
-Run `arc usage` to check the Codex, Claude, OpenCode Go, and Antigravity accounts signed in on your
-machine. With no harness argument, only detected harnesses are queried. This command retrieves
-provider allowances, including usage outside agentsrc.
+Run `arc usage` to check the Codex, Claude, OpenCode Go, Antigravity, and oh-my-pi accounts signed
+in on your machine. With no harness argument, only detected harnesses are queried. This command
+retrieves provider allowances, including usage outside agentsrc.
 
 ```bash
 arc usage
@@ -16,6 +16,7 @@ arc usage claude-code --json
 arc usage opencode
 arc usage antigravity
 arc usage agy
+arc usage omp
 ```
 
 Each provider has a compact card showing its account name or ID, remaining allowance, and reset
@@ -129,6 +130,12 @@ be installed and signed in. agentsrc does not read or store your Antigravity log
 name is not shown.
 
 A limit that you have not used yet has no reset time. Antigravity does not expose banked resets.
+
+### oh-my-pi
+
+`arc usage oh-my-pi`, or `arc usage omp`, runs `omp usage --json` and shows every limit that
+oh-my-pi reports for the provider accounts it is signed in to. Limits without a used share, such as
+a credit balance, are left out. Claim banked resets with `omp usage reset`. Pi has no usage command.
 
 ## JSON Output and Exit Codes
 
