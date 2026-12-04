@@ -4,7 +4,7 @@ import path from "node:path";
 import { OperationError, UsageError } from "#errors.ts";
 import { AllAdapters } from "#harness/registry.ts";
 import { listSkillDirs } from "#harness/skill-dirs.ts";
-import { UniversalSkills } from "#harness/universal.ts";
+import { readsCanonicalSkills } from "#harness/universal.ts";
 import { resolveIfPresent } from "#local/git.ts";
 import { readSkillsLock } from "#lock/skills-lock.ts";
 import type { LockedSkill } from "#lock/skills-lock.ts";
@@ -21,7 +21,7 @@ async function resolvePrivateDirs(scope: Scope, excluded: ExcludedNames | undefi
   const bases = [
     skillsDir(scope),
     ...AllAdapters.flatMap((adapter) =>
-      adapter.skills === UniversalSkills ? [] : [adapter.skills.directory(scope)]
+      readsCanonicalSkills(adapter, scope) ? [] : [adapter.skills.directory(scope)]
     ),
   ];
 
@@ -87,7 +87,7 @@ export async function discoverImports(scope: Scope, excluded?: ExcludedNames) {
   const mcp: ImportCandidate<McpEntry>[] = [];
 
   for (const adapter of AllAdapters) {
-    if (adapter.skills !== UniversalSkills) {
+    if (!readsCanonicalSkills(adapter, scope)) {
       // oxlint-disable-next-line no-await-in-loop
       const installed = await adapter.skills.list(scope);
 

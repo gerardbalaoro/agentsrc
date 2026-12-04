@@ -5,15 +5,17 @@ This command works independently of skill and MCP configuration.
 
 ## Check Allowances
 
-Run `arc usage` to check the Codex, Claude, and OpenCode Go accounts signed in on your machine. With
-no harness argument, only detected harnesses are queried. This command retrieves provider
-allowances, including usage outside agentsrc.
+Run `arc usage` to check the Codex, Claude, OpenCode Go, and Antigravity accounts signed in on your
+machine. With no harness argument, only detected harnesses are queried. This command retrieves
+provider allowances, including usage outside agentsrc.
 
 ```bash
 arc usage
 arc usage codex
 arc usage claude-code --json
 arc usage opencode
+arc usage antigravity
+arc usage agy
 ```
 
 Each provider has a compact card showing its account name or ID, remaining allowance, and reset
@@ -118,6 +120,15 @@ and ID; these identify the selected credential, rather than a remote billing acc
 Monthly reset timing comes from the provider. An untouched 5-hour window has no fixed reset yet; the
 adapter omits its moving placeholder timestamp. OpenCode Go exposes automatic resets only. Banked
 reset inventory and claims are unsupported.
+
+### Antigravity
+
+`arc usage antigravity`, or `arc usage agy`, reads the weekly and 5-hour limits of each Antigravity
+model group, such as Gemini or Claude and GPT. It runs `agy usage --json`, so Antigravity CLI must
+be installed and signed in. agentsrc does not read or store your Antigravity login, so the account
+name is not shown.
+
+A limit that you have not used yet has no reset time. Antigravity does not expose banked resets.
 
 ## JSON Output and Exit Codes
 

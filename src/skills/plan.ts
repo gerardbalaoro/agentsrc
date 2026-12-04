@@ -5,7 +5,7 @@ import { OperationError } from "#errors.ts";
 import { AllAdapters, selectAdapters } from "#harness/registry.ts";
 import type { Adapter } from "#harness/registry.ts";
 import { isOwnedSkill } from "#harness/skill-dirs.ts";
-import { UniversalSkills } from "#harness/universal.ts";
+import { readsCanonicalSkills } from "#harness/universal.ts";
 import { findForeignExclusions } from "#local/git.ts";
 import {
   collectSkillFiles,
@@ -199,7 +199,7 @@ export async function planSkills(
 
     // A universal harness holds every skill in `.agents/skills`, targeted or not.
     const agents = holders.filter(
-      (adapter) => adapter.skills !== UniversalSkills || targets.includes(adapter)
+      (adapter) => !readsCanonicalSkills(adapter, scope) || targets.includes(adapter)
     );
 
     actions.push({ kind: "remove", name, holders, agents, source: lock.skills[name]?.source });
@@ -298,7 +298,7 @@ export async function getSkillState(scope: Scope, lock: SkillsLock, skill: Decla
 
 /** The canonical copy of a skill, then its copy or link in each harness with its own directory. */
 export function getSkillPaths(scope: Scope, name: string, adapters: Adapter[]) {
-  const linked = adapters.filter((adapter) => adapter.skills !== UniversalSkills);
+  const linked = adapters.filter((adapter) => !readsCanonicalSkills(adapter, scope));
   const dirs = new Set(linked.map((adapter) => path.join(adapter.skills.directory(scope), name)));
 
   return [getCanonicalDir(scope, name), ...dirs];
@@ -498,7 +498,8 @@ async function planUnlinks(workspace: Workspace, managed: DeclaredSkill[]) {
 
   const candidates = AllAdapters.filter(
     (adapter) =>
-      adapter.skills !== UniversalSkills && (flag === undefined || flag.includes(adapter.id))
+      !readsCanonicalSkills(adapter, workspace.scope) &&
+      (flag === undefined || flag.includes(adapter.id))
   );
 
   const pairs = await Promise.all(
@@ -549,7 +550,10 @@ function getManifestTargets(workspace: Workspace) {
 /** A universal harness reads `.agents/skills`, so a skill's `agents` cannot hide the skill from it. */
 function findUniversalLeaks(workspace: Workspace, declared: DeclaredSkill[]) {
   const manifestTargets = getManifestTargets(workspace);
-  const universal = manifestTargets.filter((adapter) => adapter.skills === UniversalSkills);
+
+  const universal = manifestTargets.filter((adapter) =>
+    readsCanonicalSkills(adapter, workspace.scope)
+  );
 
   return declared.flatMap((skill) => {
     const { agents } = skill.entry;

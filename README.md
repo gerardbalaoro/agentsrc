@@ -9,6 +9,7 @@ Keep your agent skills and MCP servers in one configuration file.
 | Claude Code | ✅     | ✅          | ✅    |
 | Codex       | ✅     | ✅          | ✅    |
 | OpenCode v2 | ✅     | ✅          | ✅    |
+| Antigravity | ✅     | ✅          | ✅    |
 
 ## Installation
 

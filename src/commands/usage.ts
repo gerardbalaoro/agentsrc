@@ -18,7 +18,7 @@ import { resetUsage } from "#usage/reset.ts";
 const HarnessArg = {
   name: "harness",
   type: "string",
-  description: "Harness: claude-code, codex, or opencode",
+  description: "Harness: claude-code, codex, opencode, or antigravity",
 } as const;
 
 const ResetCommand = defineCommand(
@@ -232,7 +232,10 @@ export const UsageCommand = defineCommand(
 );
 
 function selectHarness(value: string) {
-  const adapter = AllAdapters.find((item) => item.id === value || item.usage?.provider === value);
+  const adapter = AllAdapters.find(
+    (item) =>
+      item.id === value || item.usage?.provider === value || item.usage?.aliases?.includes(value)
+  );
 
   if (!adapter?.usage) {
     throw new UsageError(
@@ -274,7 +277,8 @@ async function chooseResetAccount(harness: string | undefined) {
         return null;
       }
 
-      const account = await source.connect();
+      // One agent that cannot connect, such as an expired login, must not hide the others.
+      const account = await source.connect().catch(() => null);
 
       const agent = { id: adapter.id, name: HarnessNames[adapter.id], provider: source.provider };
 

@@ -1,6 +1,9 @@
+import path from "node:path";
+
 import type { Adapter } from "#harness/registry.ts";
 import { findSkillDir, listSkillDirs } from "#harness/skill-dirs.ts";
 import { skillsDir } from "#scope.ts";
+import type { Scope } from "#scope.ts";
 
 /**
  * The skills operations for a harness that reads `.agents/skills` itself. The canonical copy is
@@ -20,3 +23,11 @@ export const UniversalSkills: Adapter["skills"] = {
     // Nothing to do: removing the canonical copy removes the skill.
   },
 };
+
+/**
+ * True when the harness reads `.agents/skills` itself in `scope`, so a skill needs no link or copy
+ * there and its `agents` cannot hide it from the harness.
+ */
+export function readsCanonicalSkills(adapter: Adapter, scope: Scope) {
+  return path.resolve(adapter.skills.directory(scope)) === path.resolve(skillsDir(scope));
+}
