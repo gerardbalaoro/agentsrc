@@ -1,5 +1,8 @@
 import { OperationError, UsageError } from "#errors.ts";
+import { describeHarnesses, HarnessNames } from "#harness/ids.ts";
 import type { Adapter } from "#harness/registry.ts";
+import { displayPath, displaySource } from "#ledger.ts";
+import type { Change } from "#ledger.ts";
 import { assertExcludable, excludeLocalPaths } from "#local/git.ts";
 import {
   commitManifestChange,
@@ -10,11 +13,12 @@ import {
 import type { ManifestChange } from "#manifest/edit.ts";
 import { applyActions } from "#mcp/apply.ts";
 import { parseEnvValue, hasReference } from "#mcp/env.ts";
-import { describeAction, planServers, simulatePlan } from "#mcp/plan.ts";
+import { planServers, simulatePlan } from "#mcp/plan.ts";
 import type { Action, Plan, PlanOptions, ServerRow } from "#mcp/plan.ts";
 import type { NamedEntry } from "#mcp/spec.ts";
 import { agentsLockPath, skillsLockPath } from "#scope.ts";
 import { Ui } from "#ui.ts";
+import type { ListItem } from "#ui.ts";
 import type { ConfigTable } from "#util/config-value.ts";
 import {
   assertOwnNames,
@@ -93,6 +97,16 @@ async function runUpdate(workspace: Workspace, names: string[]) {
 
   const update = names.length > 0 ? names : "all";
   await install(workspace, { force: false, resolve: true, update });
+
+  const unversioned = names.filter((name) => {
+    const entry = workspace.manifest.mcp[name]?.entry;
+
+    return entry !== undefined && !("package" in entry);
+  });
+
+  if (unversioned.length > 0 && unversioned.length === names.length) {
+    Ui.noChanges("Only MCP servers from a package have versions to update.");
+  }
 }
 
 /**
@@ -118,17 +132,72 @@ export async function listServers(
     return;
   }
 
-  for (const { row, isLocal } of rows) {
-    const harnesses = row.harnesses.join(", ");
-    const origin = describeOrigin(row, isLocal, shared);
+  const scope = shared.scope.kind === "global" ? "global" : "project";
 
-    const issues =
-      row.issues?.map((issue) => `${issue.harness}: ${issue.message}`).join("; ") ?? "";
+  if (rows.length === 0) {
+    Ui.info(`No ${scope} MCP servers yet.`);
+    Ui.info(`Add one with ${Ui.code("arc mcp add <package or URL>")}.`);
 
-    Ui.print(
-      [row.status.padEnd(9), row.name, row.source, harnesses, origin, issues].join("\t").trimEnd()
+    return;
+  }
+
+  Ui.list(
+    scope === "global" ? "Global MCP Servers" : "Project MCP Servers",
+    rows.map(({ row, isLocal }) => describeServerRow(row, isLocal, shared))
+  );
+
+  const missing = rows.filter(({ row }) => row.status === "missing").length;
+
+  if (missing > 0) {
+    const command = `arc mcp install${scope === "global" ? " -g" : ""}`;
+    const subject = missing === 1 ? "1 MCP server is" : `${missing} MCP servers are`;
+    Ui.info("");
+    Ui.info(
+      `${subject} missing. Run ${Ui.code(command)} to install ${missing === 1 ? "it" : "them"}.`
     );
   }
+}
+
+/** The reason an agent cannot use a server, without the "<harness> cannot express <name>:" lead-in. */
+function describeIssue(message: string, name: string) {
+  const lead = `cannot express the MCP server ${name}: `;
+  const start = message.indexOf(lead);
+
+  return start === -1 ? message : message.slice(start + lead.length);
+}
+
+const ServerStatuses = {
+  missing: { text: "Missing", tone: "yellow" },
+  modified: { text: "Modified", tone: "yellow" },
+  unsupported: { text: "Unsupported", tone: "red" },
+  untracked: { text: "Untracked", tone: "gray" },
+} as const;
+
+/** One list row: the source, then the agents, where it was declared, and what an agent cannot use. */
+function describeServerRow(row: ServerRow, isLocal: boolean, shared: Workspace): ListItem {
+  const origin = describeOrigin(row, isLocal, shared);
+  const fields: [string, string][] = [];
+
+  if (row.harnesses.length > 0) {
+    fields.push(["Agents", describeHarnesses(row.harnesses)]);
+  }
+
+  if (origin === "local") {
+    fields.push(["Manifest", "Local"]);
+  } else if (origin) {
+    fields.push(["From", displayPath(origin)]);
+  }
+
+  for (const issue of row.issues ?? []) {
+    fields.push([HarnessNames[issue.harness], describeIssue(issue.message, row.name)]);
+  }
+
+  return {
+    fields,
+    location: row.source || "-",
+    name: row.name,
+    status: row.status === "ok" ? undefined : ServerStatuses[row.status],
+  };
 }
 
 /** A local row is marked `local`; a shared row keeps the fields it always had. */
@@ -176,19 +245,23 @@ async function runRemove(workspace: Workspace, names: string[]) {
     throw unknownServers(workspace, unknown);
   }
 
+  const mcp = Object.fromEntries(
+    Object.entries(workspace.manifest.mcp).filter(([name]) => !names.includes(name))
+  );
+
+  const candidate = { ...workspace, manifest: { ...workspace.manifest, mcp } };
+
   if (workspace.flags.dryRun) {
-    Ui.info(`Would remove from ${workspace.manifestFile}: ${names.join(", ")}`);
+    await install(candidate, { force: false, resolve: true, update: "none" }, undefined, {
+      workspace,
+      names,
+    });
 
     return;
   }
 
   if (workspace.scope.local) {
     // The harness changes are checked before the manifest changes, so a refusal leaves it intact.
-    const mcp = Object.fromEntries(
-      Object.entries(workspace.manifest.mcp).filter(([name]) => !names.includes(name))
-    );
-
-    const candidate = { ...workspace, manifest: { ...workspace.manifest, mcp } };
     const plan = await planServers(candidate, { force: false, resolve: false, update: "none" });
     await prepareAdapters(candidate, plan.actions);
   }
@@ -200,7 +273,10 @@ async function runRemove(workspace: Workspace, names: string[]) {
   }
 
   const reloaded = await reloadWorkspace(workspace);
-  await install(reloaded, { force: false, resolve: true, update: "none" });
+  await install(reloaded, { force: false, resolve: true, update: "none" }, undefined, {
+    workspace,
+    names,
+  });
 }
 
 async function removeFromManifest(workspace: Workspace, name: string) {
@@ -214,7 +290,13 @@ async function removeFromManifest(workspace: Workspace, name: string) {
   }
 }
 
-async function install(workspace: Workspace, options: PlanOptions, change?: ManifestChange) {
+async function install(
+  workspace: Workspace,
+  options: PlanOptions,
+  change?: ManifestChange,
+  removed?: { workspace: Workspace; names: string[] }
+) {
+  Ui.trackChanges(workspace.flags.dryRun);
   assertOwnNames(workspace, "mcp");
   const plan = await planServers(workspace, options);
   const canWrite = !workspace.flags.dryRun && !workspace.flags.frozen;
@@ -224,10 +306,13 @@ async function install(workspace: Workspace, options: PlanOptions, change?: Mani
     await excludeLocalFiles(workspace);
   }
 
-  const hasDeclared = Object.keys(workspace.manifest.mcp).length > 0;
+  const declared = Object.keys(workspace.manifest.mcp);
+  Ui.describeInventory("mcp", declared);
+  const hasDeclared = declared.length > 0;
 
   // Without a target nothing is installed, but servers of a dropped harness are still removed.
   if (hasDeclared && !plan.hasTargets) {
+    Ui.noChanges("No agents are set up to use MCP servers.");
     Ui.warn(
       "No harness is set in `agents` and none was detected, so no MCP server was installed. Set `agents` in the manifest."
     );
@@ -239,10 +324,8 @@ async function install(workspace: Workspace, options: PlanOptions, change?: Mani
     );
   }
 
-  const steps = plan.actions.map((action) => `  ${describeAction(action)}`);
-
   if (workspace.flags.frozen) {
-    failIfOutOfDate(workspace, plan, steps);
+    failIfOutOfDate(workspace, plan);
 
     return;
   }
@@ -254,7 +337,7 @@ async function install(workspace: Workspace, options: PlanOptions, change?: Mani
       await prepareAdapters(workspace, plan.actions);
     }
 
-    Ui.info(steps.length > 0 ? `MCP plan:\n${steps.join("\n")}` : "MCP servers are up to date.");
+    reportServerChanges(removed?.workspace ?? workspace, plan, plan.actions, removed?.names);
     simulatePlan(workspace, plan.actions, plan.locked);
 
     return;
@@ -269,19 +352,17 @@ async function install(workspace: Workspace, options: PlanOptions, change?: Mani
     } catch (error) {
       // A harness that was written before another one failed keeps its server. The lock records
       // it, so a later run removes or replaces it, and no other layer can take it over.
+      reportServerChanges(removed?.workspace ?? workspace, plan, applied, removed?.names);
       await saveLock(workspace, { ...workspace.lock, mcp: keepApplied(workspace, plan, applied) });
 
       throw error;
     }
 
+    reportServerChanges(removed?.workspace ?? workspace, plan, applied, removed?.names);
     await saveLock(workspace, { ...workspace.lock, mcp: plan.locked });
   };
 
   await (change === undefined ? apply() : commitManifestChange(change, apply));
-
-  if (plan.actions.length === 0 && (plan.hasTargets || !hasDeclared)) {
-    Ui.info("MCP servers are up to date.");
-  }
 }
 
 /**
@@ -331,8 +412,7 @@ async function runPrune(workspace: Workspace): Promise<Set<string>> {
   if (workspace.flags.dryRun) {
     await assertExcludable(workspace.scope, getLocalFiles(workspace));
     await prepareAdapters(workspace, actions);
-    const steps = actions.map((action) => `  ${describeAction(action)}`);
-    Ui.info(steps.length > 0 ? `MCP plan:\n${steps.join("\n")}` : "MCP servers are up to date.");
+    reportServerChanges(workspace, plan, actions);
     simulatePlan(workspace, actions, mcp);
 
     return released;
@@ -340,7 +420,14 @@ async function runPrune(workspace: Workspace): Promise<Set<string>> {
 
   await excludeLocalFiles(workspace);
   await prepareAdapters(workspace, actions);
-  await applyActions(workspace.scope, actions);
+  const applied: Action[] = [];
+
+  try {
+    await applyActions(workspace.scope, actions, (action) => applied.push(action));
+  } finally {
+    reportServerChanges(workspace, plan, applied);
+  }
+
   await saveLock(workspace, { ...workspace.lock, mcp });
 
   return released;
@@ -394,22 +481,122 @@ function getLocalFiles(workspace: Workspace) {
 }
 
 /** A frozen run changes nothing. It fails when a normal run would change something. */
-function failIfOutOfDate(workspace: Workspace, plan: Plan, steps: string[]) {
+function failIfOutOfDate(workspace: Workspace, plan: Plan) {
   const isManaging = Object.keys(plan.locked).length > 0 || plan.actions.length > 0;
 
-  if (isManaging && !workspace.hasLock) {
-    throw new OperationError("There is no agents.lock. A frozen run needs one.");
+  if ((!isManaging || workspace.hasLock) && !plan.isLockStale && plan.actions.length === 0) {
+    return;
   }
 
-  if (plan.isLockStale) {
-    throw new OperationError("The manifest and agents.lock disagree about the MCP servers.");
+  reportServerChanges(workspace, plan, plan.actions, [], true);
+
+  if (!workspace.hasLock || plan.isLockStale) {
+    Ui.change({
+      action: workspace.hasLock ? "update" : "add",
+      kind: "lock",
+      name: displayPath(agentsLockPath(workspace.scope)),
+      planned: true,
+    });
   }
 
-  if (steps.length > 0) {
-    throw new OperationError(
-      `The harness configs are out of date. A normal run would do this:\n${steps.join("\n")}`
-    );
+  Ui.hint(`Run ${Ui.code("arc sync")} locally, then commit the changes.`);
+  throw new OperationError(
+    "MCP servers or locks are out of date, and --frozen-lockfile prevents changes."
+  );
+}
+
+function reportServerChanges(
+  workspace: Workspace,
+  plan: Plan,
+  actions: Action[],
+  removed: string[] = [],
+  planned = false
+) {
+  const changes = new Map<string, Change>();
+
+  for (const action of actions) {
+    const name = action.kind === "add" ? action.server.name : action.name;
+    const change = serverChange(workspace, plan, action, name);
+    const key = `${change.action}:${name}`;
+
+    const row = changes.get(key) ?? {
+      ...change,
+      harnesses: [],
+      targets: [],
+      planned: planned || undefined,
+    };
+
+    row.harnesses?.push(action.adapter.id);
+    row.targets?.push(action.adapter.mcp.location(workspace.scope));
+    changes.set(key, row);
   }
+
+  for (const name of new Set(removed)) {
+    const key = `remove:${name}`;
+
+    if (!changes.has(key)) {
+      changes.set(key, {
+        action: "remove",
+        kind: "mcp",
+        name,
+        detail: serverSource(workspace, name),
+      });
+    }
+  }
+
+  for (const row of changes.values()) {
+    Ui.change(row);
+  }
+}
+
+function serverChange(workspace: Workspace, plan: Plan, action: Action, name: string): Change {
+  const previous = workspace.lock.mcp[name];
+  const next = plan.locked[name];
+  const before = previous?.version;
+  const after = next?.version;
+  const verb = serverVerb(action, previous !== undefined, before !== after);
+  const row: Change = { action: verb, kind: "mcp", name };
+  const detail = serverSource(workspace, name) ?? next?.package ?? previous?.package;
+
+  if (before !== undefined && after !== undefined && before !== after && action.kind === "add") {
+    return { ...row, detail, field: "version", from: before, to: after };
+  }
+
+  return { ...row, detail };
+}
+
+function serverSource(workspace: Workspace, name: string) {
+  const entry = workspace.manifest.mcp[name]?.entry;
+
+  if (!entry) {
+    return;
+  }
+
+  if ("package" in entry) {
+    return entry.package;
+  }
+
+  return "url" in entry ? displaySource(entry.url) : displayPath(entry.command);
+}
+
+function serverVerb(
+  action: Action,
+  hasPrevious: boolean,
+  versionChanged: boolean
+): Change["action"] {
+  if (action.kind === "remove") {
+    return "remove";
+  }
+
+  if (!hasPrevious && action.reason !== "modified") {
+    return "add";
+  }
+
+  if (versionChanged || action.reason === "modified") {
+    return "update";
+  }
+
+  return action.reason === "forced" ? "reinstall" : "restore";
 }
 
 function unknownServers(workspace: Workspace, names: string[]) {

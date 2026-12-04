@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { lstat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
@@ -125,11 +125,14 @@ test("a second install changes nothing, and keeps the pinned version when a newe
 
   const result = await sandbox.agents(["mcp", "install"], { npm_config_registry: moving.url });
 
-  expect(result.stderr).toContain("up to date");
+  expect(result.stderr).toContain("3 MCP servers are up to date");
   expect(await readFileText(sandbox.project, ".mcp.json")).toBe(before);
 
   const updated = await sandbox.agents(["mcp", "update"], { npm_config_registry: moving.url });
   await moving.stop();
+  expect(updated.stderr).toMatch(
+    /Updated 1 MCP server[^]*✓ context7 +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│\n│ {4}Version: 1\.2\.0 → 1\.9\.0 +│/u
+  );
   expect(updated.code).toBe(0);
   expect(await readFileText(sandbox.project, ".mcp.json")).toContain("@upstash/context7-mcp@1.9.0");
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).toBe(Manifest);
@@ -296,9 +299,44 @@ test("--dry-run prints the plan and writes nothing", async () => {
   const result = await sandbox.agents(["mcp", "install", "--dry-run"], env);
 
   await expect(result.code).toBe(0);
-  expect(result.stderr).toContain("claude-code: write linear (missing)");
+  expect(result.stderr).toContain("Would add 3 MCP servers");
+  expect(result.stderr).toMatch(/│ {2}linear +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│/u);
   await expect(readFileText(sandbox.project, ".mcp.json")).rejects.toThrow("ENOENT");
   await expect(readFileText(sandbox.project, ".agents/agents.lock")).rejects.toThrow("ENOENT");
+});
+
+test("a JSON dry run groups writes by server and exposes target paths without writing files", async () => {
+  const sandbox = await createProject(
+    'agents = ["codex", "claude-code"]\n[mcp.team]\ncommand = "team"\n'
+  );
+
+  const result = await sandbox.agents(["sync", "--dry-run", "--json"], env);
+  const report = JSON.parse(result.stdout);
+
+  // The CLI spells the project path the way the OS gives it, such as /private/var on macOS or a
+  // short name on Windows, so the folder it reports is compared by its real path.
+  const project = path.dirname(String(report.changes?.[0]?.targets?.[1]));
+
+  expect(result.code).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(await realpath(project)).toBe(await realpath(sandbox.project));
+  expect(report).toEqual({
+    dryRun: true,
+    changes: [
+      {
+        op: "add",
+        kind: "mcp",
+        name: "team",
+        detail: "team",
+        harnesses: ["codex", "claude-code"],
+        targets: [path.join(project, ".codex", "config.toml"), path.join(project, ".mcp.json")],
+      },
+    ],
+    warnings: [],
+    errors: [],
+  });
+  await expect(readFileText(sandbox.project, ".agents/agents.lock")).rejects.toThrow("ENOENT");
+  await expect(readFileText(sandbox.project, ".mcp.json")).rejects.toThrow("ENOENT");
 });
 
 test.each([
@@ -374,8 +412,8 @@ command = "db"
   ]);
   const human = await sandbox.agents(["mcp", "list"]);
   expect(human.code).toBe(0);
-  expect(human.stdout).toContain("unsupported");
-  expect(human.stdout).toContain("codex cannot express");
+  expect(human.stdout).toMatch(/incompatible +\S+ +Unsupported/u);
+  expect(human.stdout).toContain("Codex: Codex can only forward a variable under its own name");
   expect(human.stdout).toContain("supported");
   const installed = await sandbox.agents(["mcp", "install"]);
   expect(installed.code).toBe(1);
@@ -527,11 +565,13 @@ test("dropping the last harness still removes its servers, and dry and frozen ru
 
   const frozen = await sandbox.agents(["mcp", "install", "--frozen-lockfile"], env);
   expect(frozen.code).toBe(1);
-  expect(frozen.stderr).toContain("codex: remove team");
+  expect(frozen.stderr).toMatch(
+    /Would remove 1 MCP server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u
+  );
 
   const dry = await sandbox.agents(["mcp", "install", "--dry-run"], env);
   expect(dry.code).toBe(0);
-  expect(`${dry.stdout}${dry.stderr}`).toContain("codex: remove team");
+  expect(dry.stderr).toMatch(/Would remove 1 MCP server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u);
   expect(await readFileText(sandbox.project, ".codex/config.toml")).toContain("team");
 
   const installed = await sandbox.agents(["mcp", "install"], env);

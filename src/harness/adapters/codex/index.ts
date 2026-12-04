@@ -9,6 +9,7 @@ import { createCodexUsage } from "#harness/adapters/codex/usage.ts";
 import { literal, parseImported } from "#harness/import-value.ts";
 import type { Adapter, HarnessServer } from "#harness/registry.ts";
 import { UniversalSkills } from "#harness/universal.ts";
+import { displayPath } from "#ledger.ts";
 import { assertIgnoredFile } from "#local/git.ts";
 import type { McpServer, RemoteServer, StdioServer } from "#mcp/entry.ts";
 import { getLiteral, getReference, hasReference } from "#mcp/env.ts";
@@ -42,7 +43,7 @@ export const Codex: Adapter = {
       await writeFileAtomic(file, setTomlValue(text, keys, render(server), { sectionDepth: 2 }));
 
       if (scope.kind === "project") {
-        Ui.info(`Codex reads ${file} only when the project is trusted.`);
+        Ui.hint(`Codex loads ${Ui.code(displayPath(file))} only after you trust this project.`);
       }
 
       return file;

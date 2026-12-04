@@ -61,24 +61,60 @@ async function ignoreCodex(sandbox: Sandbox) {
   await git(sandbox.project, ["commit", "--quiet", "-m", "Ignore Codex"]);
 }
 
-/**
- * The MCP changes in a run's output, in order, in one form for a dry run's plan lines and a real
- * run's applied lines: `+ name (harness)` or `- name (harness)`.
- */
-function getServerChanges(result: CliResult) {
-  return result.stderr.split("\n").flatMap((line) => {
-    const planned = /^ {2}(?<harness>[\w-]+): (?<verb>remove|write) (?<name>\S+)/u.exec(
-      line
-    )?.groups;
+/** Returns each server change with its harnesses, without the source column. */
+const HarnessIdsByName = new Map([
+  ["Claude Code", "claude-code"],
+  ["Codex", "codex"],
+  ["OpenCode", "opencode"],
+]);
 
-    if (planned !== undefined) {
-      return [`${planned.verb === "write" ? "+" : "-"} ${planned.name} (${planned.harness})`];
+function getSign(verb: string) {
+  if (verb.startsWith("add")) {
+    return "+";
+  }
+
+  return verb.startsWith("remove") ? "-" : "~";
+}
+
+/** Reads the MCP change boxes on stderr as `<sign> <name> (<harness ids>)` rows. */
+function getServerChanges(result: CliResult) {
+  const rows: string[] = [];
+  let sign: string | undefined;
+  let name: string | undefined;
+
+  for (const line of result.stderr.split("\n")) {
+    const title = /^◇ {2}(?:Would )?(?<verb>\S+) \d+ MCP servers? ─/u.exec(line)?.groups;
+
+    if (title) {
+      sign = getSign(title.verb?.toLowerCase() ?? "");
+
+      continue;
     }
 
-    const applied = /^(?<sign>[+-]) (?<name>\S+) \((?<harness>[\w-]+)\)/u.exec(line)?.groups;
+    if (line.startsWith("├")) {
+      sign = undefined;
 
-    return applied === undefined ? [] : [`${applied.sign} ${applied.name} (${applied.harness})`];
-  });
+      continue;
+    }
+
+    const headline = /^│ {2}(?:✓ )?(?<name>\S+) +│$/u.exec(line)?.groups;
+
+    if (sign && headline) {
+      ({ name } = headline);
+
+      continue;
+    }
+
+    const agents = /^│ {4}Agents: (?<names>.+?) +│$/u.exec(line)?.groups?.names;
+
+    if (sign && name && agents) {
+      const ids = agents.split(", ").map((agent) => HarnessIdsByName.get(agent) ?? agent);
+      rows.push(`${sign} ${name} (${ids.join(", ")})`);
+      name = undefined;
+    }
+  }
+
+  return rows;
 }
 
 /** Runs the CLI from `src`, so every command must find the project root above it. */
@@ -711,7 +747,7 @@ test("a dry run plans a local-to-shared MCP handoff as sync applies it", async (
   const synced = await sandbox.agents(["sync"]);
   expect(synced.code).toBe(0);
 
-  expect(getServerChanges(dry)).toEqual(["- db (codex)", "+ db (codex)"]);
+  expect(getServerChanges(dry)).toEqual(["+ db (codex)", "- db (codex)"]);
   expect(getServerChanges(synced)).toEqual(getServerChanges(dry));
   expect(await readFileText(sandbox.project, ".codex/config.toml")).toContain("team");
   expect(
@@ -736,7 +772,7 @@ test("a dry run plans a shared-to-local MCP handoff as sync applies it", async (
   const synced = await sandbox.agents(["sync"]);
   expect(synced.code).toBe(0);
 
-  expect(getServerChanges(dry)).toEqual(["- db (codex)", "+ db (codex)"]);
+  expect(getServerChanges(dry)).toEqual(["+ db (codex)", "- db (codex)"]);
   expect(getServerChanges(synced)).toEqual(getServerChanges(dry));
   expect(JSON.parse(await readFileText(sandbox.project, ".agents/agents.lock")).mcp).toEqual({});
   expect(
@@ -774,12 +810,7 @@ test("a dry run limited by --agent agrees with sync about an MCP handoff", async
   const synced = await sandbox.agents(["sync"], cliEnv);
   expect(synced.code).toBe(0);
 
-  expect(getServerChanges(dry)).toEqual([
-    "- db (claude-code)",
-    "- db (codex)",
-    "+ db (codex)",
-    "+ db (claude-code)",
-  ]);
+  expect(getServerChanges(dry)).toEqual(["+ db (claude-code, codex)", "- db (claude-code, codex)"]);
   expect(getServerChanges(synced)).toEqual(getServerChanges(dry));
 });
 

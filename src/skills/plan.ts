@@ -65,13 +65,22 @@ export type SkillAction =
   /** Fetched again as the lock pins it, because the installed copy is missing or was edited. */
   | { kind: "restore"; skill: DeclaredSkill; locked: LockedSkill; state: "missing" | "modified" }
   /** Managed, but no longer declared. */
-  | { kind: "remove"; name: string; holders: Adapter[] };
+  | {
+      kind: "remove";
+      name: string;
+      holders: Adapter[];
+      /** The holders a person reads the skill in: every own copy, and a shared one when targeted. */
+      agents: Adapter[];
+      source?: string;
+    };
 
 export interface SkillPlan {
   actions: SkillAction[];
   force: boolean;
   /** Per skill: harnesses to make the skill available in. */
   links: Map<string, Adapter[]>;
+  /** Per skill: the harnesses in `links` whose copy or link is missing or differs from the lock. */
+  repairs: Map<string, Adapter[]>;
   /** Per skill: harnesses that are no longer targets but still have the managed skill. */
   unlinks: Map<string, Adapter[]>;
   lock: SkillsLock;
@@ -182,13 +191,21 @@ export async function planSkills(
   const removed = [...managed].filter((name) => !declaredNames.has(name)).toSorted();
   problems.push(...removed.map((name) => `${name} is in agents.lock but not in the manifest.`));
 
+  const targets = getManifestTargets(workspace);
+
   for (const name of removed) {
     // oxlint-disable-next-line no-await-in-loop
     const holders = await ownedHolders(scope, name, AllAdapters);
-    actions.push({ kind: "remove", name, holders });
+
+    // A universal harness holds every skill in `.agents/skills`, targeted or not.
+    const agents = holders.filter(
+      (adapter) => adapter.skills !== UniversalSkills || targets.includes(adapter)
+    );
+
+    actions.push({ kind: "remove", name, holders, agents, source: lock.skills[name]?.source });
   }
 
-  const links = await planLinks(scope, lock, actions, options.force);
+  const { links, repairs } = await planLinks(scope, lock, actions, options.force);
 
   const unlinks = await planUnlinks(
     workspace,
@@ -212,6 +229,7 @@ export async function planSkills(
     links,
     lock,
     problems,
+    repairs,
     universalLeaks: findUniversalLeaks(workspace, declared),
     unlinks,
   };
@@ -446,23 +464,29 @@ async function planLinks(scope: Scope, lock: SkillsLock, actions: SkillAction[],
             );
           }
 
-          if (action.kind !== "keep") {
-            return "modified";
-          }
+          const locked = action.kind === "install" ? action.previous : action.locked;
 
-          return await getDirectoryState(existing.dir, lock, action.skill.name, action.locked);
+          return await getDirectoryState(existing.dir, lock, action.skill.name, locked);
         })
       );
 
-      const missing = action.skill.targets.filter(
+      // Any action but `keep` rewrites the skill, so every target is linked again.
+      const links = action.skill.targets.filter(
         (_, index) => action.kind !== "keep" || found[index] !== "ok"
       );
 
-      return missing.length > 0 ? [[action.skill.name, missing] as const] : [];
+      const repairs = action.skill.targets.filter((_, index) => found[index] !== "ok");
+
+      return links.length > 0 ? [[action.skill.name, { links, repairs }] as const] : [];
     })
   );
 
-  return new Map(pairs.flat());
+  const planned = pairs.flat();
+
+  return {
+    links: new Map(planned.map(([name, { links }]) => [name, links])),
+    repairs: new Map(planned.map(([name, { repairs }]) => [name, repairs])),
+  };
 }
 
 /**
@@ -514,14 +538,17 @@ async function ownedHolders(scope: Scope, name: string, adapters: Adapter[]) {
   return adapters.filter((_, index) => owned[index]);
 }
 
-/** A universal harness reads `.agents/skills`, so a skill's `agents` cannot hide the skill from it. */
-function findUniversalLeaks(workspace: Workspace, declared: DeclaredSkill[]) {
-  const manifestTargets = selectAdapters({
+function getManifestTargets(workspace: Workspace) {
+  return selectAdapters({
     entry: undefined,
     flag: workspace.flags.agents,
     manifest: workspace.manifest.agents,
   });
+}
 
+/** A universal harness reads `.agents/skills`, so a skill's `agents` cannot hide the skill from it. */
+function findUniversalLeaks(workspace: Workspace, declared: DeclaredSkill[]) {
+  const manifestTargets = getManifestTargets(workspace);
   const universal = manifestTargets.filter((adapter) => adapter.skills === UniversalSkills);
 
   return declared.flatMap((skill) => {

@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 
+import { Ui } from "#ui.ts";
 import type { Credit, Snapshot, UsageAccount } from "#usage/model.ts";
 import { availableResets, resetWarnings, resetUsage } from "#usage/reset.ts";
 
 const Now = Date.parse("2026-11-16T12:00:00Z");
+const Agent = { id: "test", name: "Test", provider: "test" };
+const Quiet = { step: () => {}, hint: () => {}, style: Ui.style };
 
 const FullReset: Credit = {
   id: "full",
@@ -79,14 +82,14 @@ test("a rejected confirmation never submits a claim", async () => {
   };
 
   const result = await resetUsage(
-    "test",
+    Agent,
     account,
     { next: true, yes: false },
     {
       isInteractive: () => true,
       pick: () => Promise.resolve("full"),
       confirmReset: () => Promise.resolve(false),
-      info: () => {},
+      ...Quiet,
       warn: () => {},
     },
     () => Now
@@ -119,7 +122,7 @@ test("--next --yes submits the first expiring credit without prompting and still
   };
 
   const result = await resetUsage(
-    "test",
+    Agent,
     account,
     { next: true, yes: true },
     {
@@ -130,7 +133,7 @@ test("--next --yes submits the first expiring credit without prompting and still
       confirmReset: () => {
         throw new Error("Unexpected confirmation");
       },
-      info: () => {},
+      ...Quiet,
       warn: (message) => {
         warnings.push(message);
       },
@@ -138,7 +141,7 @@ test("--next --yes submits the first expiring credit without prompting and still
     () => Now
   );
 
-  expect(result?.creditId).toBe("early");
+  expect(result?.claim.creditId).toBe("early");
   expect(claims).toEqual(["early"]);
   expect(warnings).toHaveLength(1);
 });
@@ -159,7 +162,7 @@ test("manual choice lists available resets in expiry order and confirms the chos
   let confirmations = 0;
 
   const result = await resetUsage(
-    "test",
+    Agent,
     account,
     { next: false, yes: false },
     {
@@ -175,13 +178,13 @@ test("manual choice lists available resets in expiry order and confirms the chos
 
         return Promise.resolve(true);
       },
-      info: () => {},
+      ...Quiet,
       warn: () => {},
     },
     () => Now
   );
 
-  expect(result?.creditId).toBe("full");
+  expect(result?.claim.creditId).toBe("full");
   expect(confirmations).toBe(1);
 });
 
@@ -197,14 +200,14 @@ test("non-interactive claims without --yes stop before reading usage or spending
 
   await expect(
     resetUsage(
-      "test",
+      Agent,
       account,
       { next: true, yes: false },
       {
         isInteractive: () => false,
         pick: () => Promise.resolve(null),
         confirmReset: () => Promise.resolve(false),
-        info: () => {},
+        ...Quiet,
         warn: () => {},
       }
     )
@@ -224,19 +227,19 @@ test("retries send the same credit and request ID even after the first claim rem
   };
 
   const result = await resetUsage(
-    "test",
+    Agent,
     account,
     { next: false, yes: true, credit: "gone-credit", requestId: "original-request" },
     {
       isInteractive: () => false,
       pick: () => Promise.resolve(null),
       confirmReset: () => Promise.resolve(false),
-      info: () => {},
+      ...Quiet,
       warn: () => {},
     }
   );
 
-  expect(result?.success).toBe(true);
+  expect(result?.claim.success).toBe(true);
 });
 
 test("cancelled reset selection never asks for confirmation or submits a claim", async () => {
@@ -249,7 +252,7 @@ test("cancelled reset selection never asks for confirmation or submits a claim",
 
   expect(
     await resetUsage(
-      "test",
+      Agent,
       account,
       { next: false, yes: false },
       {
@@ -258,7 +261,7 @@ test("cancelled reset selection never asks for confirmation or submits a claim",
         confirmReset: () => {
           throw new Error("Unexpected confirmation");
         },
-        info: () => {},
+        ...Quiet,
         warn: () => {},
       },
       () => Now
@@ -268,7 +271,7 @@ test("cancelled reset selection never asks for confirmation or submits a claim",
 
 test("unknown reset coverage warns instead of guessing that it refills exhausted limits", () => {
   expect(resetWarnings(Example, { ...FullReset, restores: [] }, Now).join(" ")).toContain(
-    "Cannot determine"
+    "can’t tell"
   );
 });
 
@@ -302,7 +305,7 @@ test("a credit that expires during confirmation is never submitted", async () =>
 
   await expect(
     resetUsage(
-      "test",
+      Agent,
       account,
       { next: true, yes: false },
       {
@@ -313,7 +316,7 @@ test("a credit that expires during confirmation is never submitted", async () =>
 
           return Promise.resolve(true);
         },
-        info: () => {},
+        ...Quiet,
         warn: () => {},
       },
       () => current

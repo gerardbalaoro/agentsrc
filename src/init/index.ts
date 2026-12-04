@@ -3,9 +3,10 @@ import path from "node:path";
 
 import { UsageError } from "#errors.ts";
 import type { HarnessId } from "#harness/ids.ts";
-import { HarnessIds } from "#harness/ids.ts";
+import { describeHarnesses, HarnessIds } from "#harness/ids.ts";
 import { discoverImports } from "#init/discover.ts";
 import type { ImportCandidate } from "#init/discover.ts";
+import { displayPath } from "#ledger.ts";
 import { parseManifest } from "#manifest/load.ts";
 import type { McpEntry, SkillEntry } from "#manifest/schema.ts";
 import { manifestPath, resolveScope } from "#scope.ts";
@@ -30,12 +31,12 @@ export async function initialize(options: InitOptions, cwd = process.cwd()) {
   const file = manifestPath(scope);
 
   if (!options.list && (await readText(file)) !== undefined) {
-    throw new UsageError(`${file} already exists. init never overwrites a manifest.`);
+    throw new UsageError(`${displayPath(file)} already exists.`);
   }
 
   const peer = scope.kind === "project" ? await readLocalPeer(scope.root) : undefined;
   const found = await discoverImports(scope, peer);
-  Ui.info(`Detected ${scope.kind} harnesses: ${found.agents.join(", ") || "none"}.`);
+  Ui.info(`Detected agents: ${describeHarnesses(found.agents) || "None"}`);
 
   if (options.list) {
     for (const skill of found.skills) {
@@ -77,12 +78,12 @@ export async function initialize(options: InitOptions, cwd = process.cwd()) {
   await mkdir(path.dirname(file), { recursive: true });
   // Exclusive creation also protects a manifest created after discovery started.
   await writeFile(file, text, { flag: "wx", mode: 0o600 });
-  Ui.info(`Created ${file}.`);
+  const harnesses = selectedAgents.length > 0 ? ` for ${describeHarnesses(selectedAgents)}` : "";
+  Ui.info(`Created ${displayPath(file)}${harnesses}.`);
 
   if (skills.length > 0 || mcp.length > 0) {
-    Ui.info(
-      `Run arc sync${options.global ? " -g" : ""} --force to install and take ownership of the selected imports.`
-    );
+    const sync = `arc sync${options.global ? " -g" : ""} --force`;
+    Ui.hint(`Run ${Ui.code(sync)} to install the selected imports and let arc manage them.`);
   }
 }
 
@@ -91,9 +92,10 @@ async function chooseHarnesses(detected: HarnessId[], interactive: boolean) {
     return detected;
   }
 
-  return await Ui.selectOptional(
+  return await Ui.select(
     "Which harnesses should this manifest target?",
-    detected.length > 0 ? detected : [...HarnessIds]
+    detected.length > 0 ? detected : [...HarnessIds],
+    false
   );
 }
 
@@ -121,9 +123,10 @@ async function choose<Entry>(
   const names =
     requested ??
     (interactive && candidates.length > 0
-      ? await Ui.selectOptional(
+      ? await Ui.select(
           `Which existing ${label} should be imported?`,
-          candidates.map((candidate) => candidate.id)
+          candidates.map((candidate) => candidate.id),
+          false
         )
       : []);
 

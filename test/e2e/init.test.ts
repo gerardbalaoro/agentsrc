@@ -22,7 +22,7 @@ test("project init detects only project harnesses and imports only selected entr
   });
   const result = await sandbox.agents(["init", "--skill", "style", "--mcp", "db"]);
   expect(result.code).toBe(0);
-  expect(result.stderr).toContain("Run arc sync --force");
+  expect(result.stderr).toContain("Run arc sync --force to install the selected imports");
   const text = await readFileText(sandbox.project, ".agents/agents.toml");
   const manifest = parseToml(text, "init");
   expect(manifest.agents).toEqual(["claude-code"]);

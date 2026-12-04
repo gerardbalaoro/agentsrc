@@ -2,6 +2,8 @@ import { defineCommand } from "@crustjs/core";
 
 import {
   CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
   InstallFlagDefs,
   LocalFlagDef,
   openLocalLayer,
@@ -22,8 +24,22 @@ export const InstallCommand = defineCommand(
   (command) =>
     command
       .args({ description: "A source to add first", name: "source", type: "string" })
-      .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...InstallFlagDefs, ...AddSkillFlagDefs })
+      .flags({
+        ...CommonFlagDefs,
+        ...MutationFlagDefs,
+        ...LocalFlagDef,
+        ...InstallFlagDefs,
+        ...AddSkillFlagDefs,
+      })
       .action(async ({ args, flags }) => {
+        if (!flags.list || flags.json) {
+          startMutation(flags);
+        }
+
+        if (flags.json && flags.list) {
+          throw new UsageError("--json reports changes and cannot be used with --list.");
+        }
+
         if (args.source === undefined) {
           if (flags.local === true) {
             throw new UsageError(

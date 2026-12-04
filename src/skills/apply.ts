@@ -2,7 +2,10 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { OperationError } from "#errors.ts";
+import { describeHarnesses } from "#harness/ids.ts";
 import type { Adapter } from "#harness/registry.ts";
+import { displaySource } from "#ledger.ts";
+import type { Change } from "#ledger.ts";
 import { collectSkillFiles, isInside } from "#lock/hash.ts";
 import type { SkillFile } from "#lock/hash.ts";
 import { hashLockedFiles, removeLockedSkill, setLockedSkill } from "#lock/skills-lock.ts";
@@ -12,7 +15,7 @@ import type { Scope } from "#scope.ts";
 import { discoverSkills, filterSkills, renameSkillFiles } from "#skills/discover.ts";
 import type { DiscoveredSkill } from "#skills/discover.ts";
 import type { FetchedSource, SourceCache } from "#skills/fetch.ts";
-import { getCanonicalDir } from "#skills/plan.ts";
+import { getCanonicalDir, getSkillPaths } from "#skills/plan.ts";
 import type { DeclaredSkill, SkillAction, SkillPlan } from "#skills/plan.ts";
 import { getLockSource, getLockSourceType, getLockSourceUrl } from "#skills/source.ts";
 import { Ui } from "#ui.ts";
@@ -73,9 +76,6 @@ export async function applySkills(
 
     if (changed.includes(item)) {
       setLockedSkill(plan.lock, skill.name, item.fields, options.now);
-      Ui.info(describeInstall(item));
-    } else {
-      Ui.info(`${skill.name} is up to date.`);
     }
   }
 
@@ -98,9 +98,10 @@ export async function applySkills(
   await Promise.all(
     [...plan.unlinks].map(async ([name, adapters]) => {
       await Promise.all(adapters.map((adapter) => adapter.skills.remove(scope, name)));
-      Ui.info(`Removed ${name} from ${adapters.map((adapter) => adapter.id).join(", ")}.`);
     })
   );
+
+  reportSkillChanges(scope, plan, new Set(changed.map((item) => item.action.skill.name)));
 }
 
 /** Removes a managed skill from every harness, the canonical directory and the skills lock. */
@@ -114,7 +115,6 @@ async function removeSkill(
   await Promise.all(holders.map((adapter) => adapter.skills.remove(scope, name)));
   await rm(canonical, { force: true, recursive: true });
   removeLockedSkill(lock, name);
-  Ui.info(`Removed ${name}.`);
 }
 
 async function linkSkill(scope: Scope, skill: DeclaredSkill, adapters: Adapter[], force: boolean) {
@@ -243,15 +243,70 @@ function getSkillPath(root: string, dir: string) {
   return folder === "" ? "SKILL.md" : `${folder}/SKILL.md`;
 }
 
-function describeInstall(prepared: PreparedSkill) {
-  const { action } = prepared;
-  const { name, entry } = action.skill;
+export function reportSkillChanges(
+  scope: Scope,
+  plan: SkillPlan,
+  changed?: Set<string>,
+  planned?: boolean
+) {
+  for (const action of plan.actions) {
+    if (action.kind === "remove") {
+      Ui.change({
+        action: "remove",
+        kind: "skill",
+        name: action.name,
+        detail: action.source ? displaySource(action.source) : undefined,
+        targets: getSkillPaths(scope, action.name, action.holders),
+        planned,
+        harnesses: action.agents.map((adapter) => adapter.id),
+      });
+      continue;
+    }
 
-  if (action.kind === "restore") {
-    return `Restored ${name} (it was ${action.state}).`;
+    const { skill } = action;
+    const writesContent = action.kind !== "keep" && (changed?.has(skill.name) ?? true);
+    // An action other than `keep` relinks every target, so only the repaired ones are news.
+    const linked = plan.repairs.get(skill.name) ?? [];
+    const unlinked = plan.unlinks.get(skill.name) ?? [];
+
+    if (!writesContent && linked.length === 0 && unlinked.length === 0) {
+      continue;
+    }
+
+    const verb = skillVerb(action, writesContent);
+    const targets = writesContent ? skill.targets : linked;
+    const source = displaySource(skill.entry.source);
+
+    const unlinkedIds = unlinked.map((adapter) => adapter.id);
+
+    Ui.change({
+      action: verb,
+      kind: "skill",
+      name: skill.name,
+      detail: source,
+      fields: unlinked.length > 0 ? [["Unlinked", describeHarnesses(unlinkedIds)]] : undefined,
+      targets: getSkillPaths(scope, skill.name, [...targets, ...unlinked]),
+      planned,
+      harnesses: targets.map((adapter) => adapter.id),
+    });
+  }
+}
+
+function skillVerb(
+  action: Exclude<SkillAction, { kind: "remove" }>,
+  writesContent: boolean
+): Change["action"] {
+  if (!writesContent || action.kind === "keep") {
+    return "change";
   }
 
-  return action.reason === "update"
-    ? `Updated ${name} from ${entry.source}.`
-    : `Installed ${name} from ${entry.source}.`;
+  if (action.kind === "restore") {
+    return "restore";
+  }
+
+  if (action.previous === undefined) {
+    return "add";
+  }
+
+  return action.reason === "forced" ? "reinstall" : "update";
 }

@@ -155,6 +155,22 @@ test("a normal install restores a missing skill from its locked source", async (
   expect(await readFileText(sandbox.project, "skills-lock.json")).toBe(lock);
 });
 
+test("an update reports the harness link it repairs, and not the links it only rewrites", async () => {
+  const sandbox = await createProject();
+  const added = await sandbox.agents(["skills", "add", "./vendor/alpha"]);
+  expect(added.code).toBe(0);
+
+  const unchanged = await sandbox.agents(["skills", "update", "alpha"]);
+  expect(unchanged.code).toBe(0);
+  expect(unchanged.stderr).toContain("1 skill is up to date");
+
+  await rm(path.join(sandbox.project, ".claude/skills/alpha"), { recursive: true });
+  const repaired = await sandbox.agents(["skills", "update", "alpha"]);
+  expect(repaired.code).toBe(0);
+  expect(repaired.stderr).toMatch(/Relinked 1 skill[^]*Agents: Claude Code +│/u);
+  expect(await readFileText(sandbox.project, ".claude/skills/alpha/SKILL.md")).toBe(Alpha);
+});
+
 test("dry run add writes no manifest, installed skill, or lock", async () => {
   const sandbox = await createProject();
   const manifest = await readFileText(sandbox.project, ".agents/agents.toml");

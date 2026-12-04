@@ -2,3 +2,15 @@
 export const HarnessIds = ["claude-code", "codex", "opencode"] as const;
 
 export type HarnessId = (typeof HarnessIds)[number];
+
+/** Product names, for messages people read. */
+export const HarnessNames = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+} as const satisfies Record<HarnessId, string>;
+
+/** Joins harness ids as product names in a stable order, such as "Claude Code, Codex". */
+export function describeHarnesses(ids: readonly string[]) {
+  return HarnessIds.flatMap((id) => (ids.includes(id) ? [HarnessNames[id]] : [])).join(", ");
+}

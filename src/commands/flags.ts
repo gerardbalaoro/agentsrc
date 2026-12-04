@@ -51,6 +51,24 @@ export const JsonFlagDef = {
   json: { description: "Machine-readable output", type: "boolean" },
 } as const satisfies FlagsDef;
 
+export const ListFlagDefs = {
+  ...JsonFlagDef,
+  verbose: { description: "Show full references and harnesses on each row", type: "boolean" },
+} as const satisfies FlagsDef;
+
+export const MutationFlagDefs = {
+  ...JsonFlagDef,
+  verbose: { description: "Show paths affected by changes", type: "boolean" },
+} as const satisfies FlagsDef;
+
+export function startMutation(flags: {
+  "dry-run": boolean | undefined;
+  json: boolean | undefined;
+  verbose: boolean | undefined;
+}) {
+  Ui.configureLedger(flags["dry-run"] ?? false, flags.json ?? false, flags.verbose ?? false);
+}
+
 interface ParsedFlags {
   agent: string[] | undefined;
   "dry-run": boolean | undefined;

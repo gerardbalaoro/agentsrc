@@ -13,7 +13,7 @@ test("usage needs no manifest and reports missing logins in valid JSON", async (
     providers: [],
     errors: [{ provider: "codex", message: "Sign in with the codex CLI first." }],
   });
-  expect(result.stderr).not.toContain("manifest");
+  expect(result.stderr).toBe("");
 });
 
 test("unknown usage providers and malformed reset retry keys are usage errors", async () => {
@@ -59,7 +59,7 @@ test("usage without a harness returns only detected harnesses", async () => {
   const result = await sandbox.agents(["usage", "--json"]);
   expect(result.code).toBe(1);
   expect(JSON.parse(result.stdout)).toEqual({ providers: [], errors: [] });
-  expect(result.stderr).toContain("No detected harness logins");
+  expect(result.stderr).toBe("");
 });
 
 test("reset selection requires a terminal when no harness is supplied", async () => {
@@ -77,5 +77,5 @@ test("--next does not spend a reset in scripts without --yes", async () => {
   const result = await sandbox.agents(["usage", "reset", "codex", "--next"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("confirmation");
-  expect(result.stderr).not.toContain("Reset request:");
+  expect(result.stderr).not.toContain("Request ID");
 });

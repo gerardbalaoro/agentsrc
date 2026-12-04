@@ -421,10 +421,3 @@ export function simulatePlan(workspace: Workspace, actions: Action[], locked: Pl
   workspace.lock = { ...workspace.lock, mcp: locked };
   simulated.locks.set(agentsLockPath(workspace.scope), locked);
 }
-
-/** A line of the plan, for `--dry-run` and for a frozen failure. */
-export function describeAction(action: Action) {
-  return action.kind === "add"
-    ? `${action.adapter.id}: write ${action.server.name} (${action.reason})`
-    : `${action.adapter.id}: remove ${action.name}`;
-}

@@ -2,6 +2,8 @@ import { defineCommand } from "@crustjs/core";
 
 import {
   CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
   InstallFlagDefs,
   LocalFlagDef,
   openLocalLayer,
@@ -24,8 +26,15 @@ export const InstallCommand = defineCommand(
   (command) =>
     command
       .args({ description: "A server to add first", name: "spec", type: "string" })
-      .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...InstallFlagDefs, ...AddServerFlagDefs })
+      .flags({
+        ...CommonFlagDefs,
+        ...MutationFlagDefs,
+        ...LocalFlagDef,
+        ...InstallFlagDefs,
+        ...AddServerFlagDefs,
+      })
       .action(async ({ args, flags, rawArgs }) => {
+        startMutation(flags);
         const force = flags.force ?? false;
 
         if (args.spec === undefined) {
