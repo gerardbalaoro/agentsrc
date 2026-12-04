@@ -3,6 +3,15 @@ import { randomUUID } from "node:crypto";
 import { UsageError } from "#errors.ts";
 import { Ui } from "#ui.ts";
 import type { Credit, Snapshot, UsageAccount } from "#usage/model.ts";
+import { creditLabel, describeExpiry, describePlan, windowLabel } from "#usage/report.ts";
+
+/** The agent whose reset is claimed. */
+interface ResetAgent {
+  /** The harness ID that `arc usage reset` accepts, such as `claude-code`. */
+  id: string;
+  name: string;
+  provider: string;
+}
 
 interface ResetOptions {
   next: boolean;
@@ -11,7 +20,10 @@ interface ResetOptions {
   requestId?: string;
 }
 
-type ResetUi = Pick<typeof Ui, "isInteractive" | "pick" | "confirmReset" | "info" | "warn">;
+type ResetUi = Pick<
+  typeof Ui,
+  "isInteractive" | "pick" | "confirmReset" | "step" | "hint" | "warn" | "style"
+>;
 
 const SoonMs = 12 * 3_600_000;
 
@@ -34,7 +46,7 @@ export function resetWarnings(snapshot: Snapshot, credit: Credit, now: number) {
   );
 
   if (covered.length === 0) {
-    warnings.push("Cannot determine which usage limits this reset restores.");
+    warnings.push("arc can’t tell which limits this reset restores.");
 
     return warnings;
   }
@@ -45,27 +57,25 @@ export function resetWarnings(snapshot: Snapshot, credit: Credit, now: number) {
 
   if (blocked.length > 0) {
     warnings.push(
-      `Other exhausted limits may still block usage: ${blocked.map((window) => window.label).join(", ")}.`
+      `Other limits that ran out may still block usage: ${blocked.map((window) => windowLabel(window.label)).join(", ")}.`
     );
   }
 
   if (credit.expiry === "unknown") {
-    warnings.push("The reset's expiry is unknown.");
+    warnings.push("This reset’s expiry is unknown.");
   }
 
   const expiresSoon = credit.expiresAt !== null && Date.parse(credit.expiresAt) - now < SoonMs;
 
   if (covered.every((window) => window.usedPercent < 100) && !expiresSoon) {
-    warnings.push(
-      "All limits this reset restores still have unused allowance, and the reset is not known to expire within 12 hours."
-    );
+    warnings.push("This reset restores limits that still have allowance left.");
   }
 
   return warnings;
 }
 
 export async function resetUsage(
-  provider: string,
+  agent: ResetAgent,
   account: UsageAccount,
   options: ResetOptions,
   ui: ResetUi = Ui,
@@ -74,7 +84,7 @@ export async function resetUsage(
   const { claimReset } = account;
 
   if (!claimReset) {
-    throw new UsageError(`${provider} does not support claiming banked resets.`);
+    throw new UsageError(`${agent.name} doesn’t support claiming banked resets.`);
   }
 
   validateOptions(options, ui);
@@ -82,35 +92,42 @@ export async function resetUsage(
 
   // A replay uses the original pair even if a successful first attempt removed the credit.
   if (options.requestId && options.credit) {
-    ui.warn(
-      "Retrying an earlier claim. Keep the original signed-in account, credit, and request ID."
-    );
-
-    if (!options.yes && !(await ui.confirmReset(`Retry this ${provider} reset claim?`))) {
-      return null;
-    }
-
-    return await submitClaim(provider, claimReset, options.credit, requestId, ui);
+    return await retryClaim(agent, claimReset, options.credit, requestId, options.yes, ui);
   }
 
   const snapshot = await account.read();
+  const identity = snapshot.account.name ?? snapshot.account.id;
+  const dim = (value: string) => ui.style("dim", value, true, process.stderr);
+
+  if (identity) {
+    ui.step(`Account: ${identity}${snapshot.plan ? dim(` · ${describePlan(snapshot.plan)}`) : ""}`);
+  }
+
   const credits = availableResets(snapshot.resets.credits, now());
 
-  const credit = await chooseCredit(credits, options, ui);
+  if (credits.length === 0) {
+    throw new Error(`${agent.name} has no banked resets to claim.`);
+  }
+
+  const credit = await chooseCredit(credits, options, ui, now());
 
   if (!credit) {
     return null;
+  }
+
+  const label = creditLabel(credit);
+
+  if (options.next || options.credit) {
+    ui.step(`Reset: ${label}${dim(` · ${describeExpiry(credit, now())}`)}`);
   }
 
   for (const warning of resetWarnings(snapshot, credit, now())) {
     ui.warn(warning);
   }
 
-  const identity = snapshot.account.name ?? snapshot.account.id ?? provider;
-
   if (
     !options.yes &&
-    !(await ui.confirmReset(`Claim ${credit.label} for ${identity}? This spends one reset.`))
+    !(await ui.confirmReset(`Claim ${label} for ${identity ?? agent.name}? This spends one reset.`))
   ) {
     return null;
   }
@@ -120,7 +137,34 @@ export async function resetUsage(
     throw new Error("The selected reset expired while awaiting confirmation.");
   }
 
-  return await submitClaim(provider, claimReset, credit.id, requestId, ui);
+  const claim = await submitClaim(agent, claimReset, credit.id, requestId, ui);
+
+  const restores = snapshot.windows.flatMap((window) =>
+    window.id && credit.restores?.includes(window.id) ? [windowLabel(window.label)] : []
+  );
+
+  return { claim, credit, identity, restores };
+}
+
+async function retryClaim(
+  agent: ResetAgent,
+  claimReset: NonNullable<UsageAccount["claimReset"]>,
+  creditId: string,
+  requestId: string,
+  yes: boolean,
+  ui: ResetUi
+) {
+  ui.warn(
+    "Retrying an earlier claim. Keep the original signed-in account, credit, and request ID."
+  );
+
+  if (!yes && !(await ui.confirmReset(`Retry this ${agent.name} reset claim?`))) {
+    return null;
+  }
+
+  const claim = await submitClaim(agent, claimReset, creditId, requestId, ui);
+
+  return { claim, credit: null, identity: null, restores: [] };
 }
 
 function expiry(credit: Credit) {
@@ -128,22 +172,26 @@ function expiry(credit: Credit) {
 }
 
 async function submitClaim(
-  provider: string,
+  agent: ResetAgent,
   claimReset: NonNullable<UsageAccount["claimReset"]>,
   creditId: string,
   requestId: string,
   ui: ResetUi
 ) {
-  ui.info(`Reset request: ${requestId}`);
+  ui.step(`Request ID: ${ui.style("dim", requestId, true, process.stderr)}`);
 
   try {
     const result = await claimReset({ creditId, requestId });
 
-    return { provider, creditId, requestId, ...result };
+    return { provider: agent.provider, creditId, requestId, ...result };
   } catch {
-    throw new Error(
-      `Reset result unknown. Retry: arc usage reset ${provider} --credit ${creditId} --request-id ${requestId}`
+    const retry = `arc usage reset ${agent.id} --credit ${creditId} --request-id ${requestId}`;
+
+    ui.hint(
+      `Retry the same claim, so it can’t spend a second reset:\n${ui.style("blueBright", retry, true, process.stderr)}`
     );
+
+    throw new Error(`${agent.name} didn’t confirm whether the reset was claimed.`);
   }
 }
 
@@ -167,11 +215,7 @@ function validateOptions(options: ResetOptions, ui: ResetUi) {
   }
 }
 
-async function chooseCredit(credits: Credit[], options: ResetOptions, ui: ResetUi) {
-  if (credits.length === 0) {
-    throw new Error("No claimable resets are available.");
-  }
-
+async function chooseCredit(credits: Credit[], options: ResetOptions, ui: ResetUi, now: number) {
   if (options.next) {
     return credits[0] ?? null;
   }
@@ -188,8 +232,8 @@ async function chooseCredit(credits: Credit[], options: ResetOptions, ui: ResetU
         "Which reset do you want to claim?",
         credits.map((credit) => ({
           value: credit.id,
-          label: `${credit.label} · ${credit.count} available`,
-          hint: creditHint(credit),
+          label: `${creditLabel(credit)} · ${credit.count} available`,
+          hint: describeExpiry(credit, now),
         }))
       )) ?? undefined;
 
@@ -201,16 +245,10 @@ async function chooseCredit(credits: Credit[], options: ResetOptions, ui: ResetU
   const credit = credits.find((item) => item.id === chosen);
 
   if (!credit) {
-    throw new Error("This reset is unavailable or expired. Run usage again.");
+    throw new Error(
+      "This reset is unavailable or expired. Run `arc usage` to see the current resets."
+    );
   }
 
   return credit;
-}
-
-function creditHint(credit: Credit) {
-  if (credit.expiresAt) {
-    return `expires ${credit.expiresAt}`;
-  }
-
-  return credit.expiry === "never" ? "does not expire" : "expiry unknown";
 }

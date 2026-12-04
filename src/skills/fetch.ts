@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 
 import { OperationError } from "#errors.ts";
+import { displayPath } from "#ledger.ts";
 import { isInside } from "#lock/hash.ts";
 import { parseFrontmatter } from "#skills/discover.ts";
 import { getOwnerRepo, isCommitSha, isGitHubHost } from "#skills/source.ts";
@@ -37,7 +38,10 @@ const AllowedGitProtocols = "https:http:ssh:git:file";
 export async function fetchSource(parsed: ParsedSource, ref: string | undefined) {
   if (parsed.type === "local") {
     if (!existsSync(parsed.url)) {
-      throw new OperationError(`The local source ${parsed.url} does not exist.`);
+      const shown = displayPath(parsed.url);
+      const isBare = !path.isAbsolute(shown) && !/^(?:~|\.\.?)(?:\/|$)/u.test(shown);
+
+      throw new OperationError(`${isBare ? `./${shown}` : shown} doesn’t exist.`);
     }
 
     return { dispose: () => Promise.resolve(), root: parsed.url } satisfies FetchedSource;

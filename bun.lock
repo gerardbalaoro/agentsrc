@@ -9,7 +9,6 @@
         "@clack/prompts": "^1.9.0",
         "@crustjs/core": "^0.6.0",
         "@crustjs/extensions": "^0.6.0",
-        "@crustjs/prompts": "^0.3.0",
         "@decimalturn/toml-patch": "3.3.2-dev",
         "@types/react": "19.3.0",
         "@types/semver": "^7.8.0",

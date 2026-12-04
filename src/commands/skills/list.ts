@@ -1,7 +1,8 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, JsonFlagDef, openLocalLayer, openWorkspace } from "#commands/flags.ts";
+import { CommonFlagDefs, ListFlagDefs, openLocalLayer, openWorkspace } from "#commands/flags.ts";
 import { listSkills } from "#skills/index.ts";
+import { Ui } from "#ui.ts";
 
 export const ListCommand = defineCommand(
   "list",
@@ -10,9 +11,16 @@ export const ListCommand = defineCommand(
     description: "List skills and their status. A project also lists its local manifest.",
   },
   (command) =>
-    command.flags({ ...CommonFlagDefs, ...JsonFlagDef }).action(async ({ flags }) => {
+    command.flags({ ...CommonFlagDefs, ...ListFlagDefs }).action(async ({ flags }) => {
+      if (flags.json) {
+        Ui.quiet();
+      }
+
       const shared = await openWorkspace(flags);
       const local = await openLocalLayer(shared);
-      await listSkills(shared, local, { json: flags.json ?? false });
+      await listSkills(shared, local, {
+        json: flags.json ?? false,
+        verbose: flags.verbose ?? false,
+      });
     })
 );

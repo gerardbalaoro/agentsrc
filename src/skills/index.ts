@@ -1,8 +1,11 @@
 import path from "node:path";
 
 import { OperationError, UsageError } from "#errors.ts";
+import { describeHarnesses } from "#harness/ids.ts";
+import type { HarnessId } from "#harness/ids.ts";
 import { AllAdapters } from "#harness/registry.ts";
 import { listSkillDirs } from "#harness/skill-dirs.ts";
+import { displayPath, displaySource } from "#ledger.ts";
 import {
   assertExcludable,
   assertPrivatePaths,
@@ -22,7 +25,7 @@ import { describeLocation } from "#manifest/load.ts";
 import type { SkillEntry } from "#manifest/schema.ts";
 import { agentsLockPath, manifestPath, skillsDir, skillsLockPath } from "#scope.ts";
 import type { Scope } from "#scope.ts";
-import { applySkills, getPinnedEntry, prepareSkills } from "#skills/apply.ts";
+import { applySkills, reportSkillChanges, getPinnedEntry, prepareSkills } from "#skills/apply.ts";
 import type { PreparedSkill } from "#skills/apply.ts";
 import { assertSkillName, discoverSkills, filterSkills, sanitizeName } from "#skills/discover.ts";
 import type { DiscoveredSkill } from "#skills/discover.ts";
@@ -35,10 +38,11 @@ import {
   loadSkillsLock,
   planSkills,
 } from "#skills/plan.ts";
-import type { DeclaredSkill, SkillAction, SkillPlan } from "#skills/plan.ts";
+import type { DeclaredSkill, SkillPlan } from "#skills/plan.ts";
 import { parseSource, toManifestSource } from "#skills/source.ts";
 import type { ParsedSource } from "#skills/source.ts";
 import { Ui } from "#ui.ts";
+import type { ListItem } from "#ui.ts";
 import { getValue, isTable } from "#util/config-value.ts";
 import type { ConfigTable } from "#util/config-value.ts";
 import { readText } from "#util/read-text.ts";
@@ -56,6 +60,7 @@ export interface SkillRow {
   declaredIn: string | undefined;
   /** True for a skill of the local manifest. */
   local: boolean;
+  harnesses?: HarnessId[];
 }
 
 /**
@@ -87,6 +92,10 @@ export async function addSkills(
   const parsed = parseSource(source, { cwd: process.cwd() });
   const cache = createSourceCache();
 
+  if (!options.list) {
+    Ui.step(`Source: ${Ui.code(displaySource(source))}`);
+  }
+
   try {
     const fetched = await cache.fetch(parsed, parsed.ref);
 
@@ -97,6 +106,12 @@ export async function addSkills(
 
     if (found.length === 0) {
       throw new OperationError(`No skills found in ${source}.`);
+    }
+
+    if (!options.list) {
+      Ui.step(
+        `Found ${Ui.style("green", String(found.length))} ${found.length === 1 ? "skill" : "skills"}`
+      );
     }
 
     if (options.list) {
@@ -171,7 +186,7 @@ async function runUpdate(workspace: Workspace, names: string[]) {
 export async function listSkills(
   shared: Workspace,
   local: Workspace | undefined,
-  options: { json: boolean }
+  options: { json: boolean; verbose?: boolean }
 ) {
   const localRows = local === undefined ? [] : await getSkillRows(local);
 
@@ -186,22 +201,71 @@ export async function listSkills(
     return;
   }
 
+  const scope = shared.scope.kind === "global" ? "global" : "project";
+  const install = `arc skills install${scope === "global" ? " -g" : ""}`;
+
   if (rows.length === 0) {
-    Ui.info("No skills.");
+    Ui.info(`No ${scope} skills yet.`);
+    Ui.info(`Add one with ${Ui.code("arc skills add <source>")}.`);
 
     return;
   }
 
-  const width = Math.max(...rows.map((row) => row.name.length));
-  const statusWidth = Math.max(...rows.map((row) => row.status.length));
+  Ui.list(
+    scope === "global" ? "Global Skills" : "Project Skills",
+    rows.map((row) => describeSkillRow(row, shared, options.verbose ?? false))
+  );
 
-  for (const row of rows) {
-    const from = row.declaredIn === undefined ? "" : `  (from ${row.declaredIn})`;
-    const layer = row.local ? "  (local)" : "";
-    Ui.print(
-      `${row.name.padEnd(width)}  ${row.status.padEnd(statusWidth)}  ${row.source ?? "-"}${from}${layer}`
+  const missing = rows.filter((row) => row.status === "missing").length;
+
+  if (missing > 0) {
+    const subject = missing === 1 ? "1 skill is" : `${missing} skills are`;
+    Ui.info("");
+    Ui.info(
+      `${subject} missing. Run ${Ui.code(install)} to install ${missing === 1 ? "it" : "them"}.`
     );
   }
+}
+
+const SkillStatuses = {
+  missing: { text: "Missing", tone: "yellow" },
+  modified: { text: "Modified", tone: "yellow" },
+  untracked: { text: "Untracked", tone: "gray" },
+} as const;
+
+/** One list row: the install path, then the agents, the source, and where it was declared. */
+function describeSkillRow(row: SkillRow, shared: Workspace, verbose: boolean): ListItem {
+  const source = row.source === undefined ? undefined : displayPath(row.source);
+  // A Git source ends with the commit it is pinned to; the list shows it only in --verbose.
+  const pinned = source?.match(/^(?<base>.+)[#@](?<ref>[0-9a-f]{7,40})$/iu)?.groups;
+  const fields: [string, string][] = [];
+
+  if (row.harnesses?.length) {
+    fields.push(["Agents", describeHarnesses(row.harnesses)]);
+  }
+
+  if (source !== undefined) {
+    fields.push(["Source", pinned?.base ?? source]);
+  }
+
+  if (verbose && pinned?.ref !== undefined) {
+    fields.push(["Commit", pinned.ref]);
+  }
+
+  if (row.declaredIn !== undefined) {
+    fields.push(["From", displayPath(row.declaredIn)]);
+  }
+
+  if (row.local) {
+    fields.push(["Manifest", "Local"]);
+  }
+
+  return {
+    fields,
+    location: displayPath(path.join(skillsDir(shared.scope), row.name)),
+    name: row.name,
+    status: row.status === "ok" ? undefined : SkillStatuses[row.status],
+  };
 }
 
 /**
@@ -229,9 +293,20 @@ async function runRemove(workspace: Workspace, names: string[]) {
     throw unknownSkills(workspace, unknown);
   }
 
-  if (workspace.flags.dryRun) {
-    Ui.info(names.map((name) => `Would remove ${name} from ${workspace.manifestFile}.`).join("\n"));
+  const manifestOnly = names.filter((name) => !workspace.lock.skills.includes(name));
 
+  const reportManifestRemovals = () => {
+    for (const name of new Set(manifestOnly)) {
+      Ui.change({
+        action: "remove",
+        kind: "skill",
+        name,
+        detail: displayPath(workspace.manifestFile),
+      });
+    }
+  };
+
+  if (workspace.flags.dryRun) {
     const skills = Object.fromEntries(
       Object.entries(workspace.manifest.skills).filter(([name]) => !names.includes(name))
     );
@@ -240,6 +315,7 @@ async function runRemove(workspace: Workspace, names: string[]) {
       { ...workspace, manifest: { ...workspace.manifest, skills } },
       { force: false, refresh: new Set() }
     );
+    reportManifestRemovals();
 
     return;
   }
@@ -272,6 +348,7 @@ async function runRemove(workspace: Workspace, names: string[]) {
   }
 
   const updated = inherited.length > 0 ? await reload(workspace) : reloaded;
+  reportManifestRemovals();
   await runInstall(updated, { force: false, refresh: new Set() });
 }
 
@@ -286,17 +363,41 @@ interface InstallOptions {
 
 async function runInstall(workspace: Workspace, options: InstallOptions) {
   const { flags } = workspace;
+  Ui.trackChanges(flags.dryRun);
   const declared = declareSkills(workspace);
   const plan = await planSkills(workspace, declared, options);
+  Ui.describeInventory(
+    "skill",
+    declared.map((skill) => skill.name)
+  );
   warnAboutHarnesses(plan);
   await assertPathsUsable(workspace, plan, declared);
 
   if (flags.frozen && plan.problems.length > 0) {
+    if (!workspace.hasLock) {
+      Ui.change({
+        action: "add",
+        kind: "lock",
+        name: displayPath(agentsLockPath(workspace.scope)),
+        planned: true,
+      });
+    }
+
+    if (!plan.lock.exists) {
+      Ui.change({
+        action: "add",
+        kind: "lock",
+        name: displayPath(skillsLockPath(workspace.scope)),
+        planned: true,
+      });
+    }
+
+    reportSkillChanges(workspace.scope, plan, undefined, true);
     throw frozenError(plan.problems);
   }
 
-  if (flags.dryRun) {
-    printPlan(plan);
+  if (flags.dryRun && options.refresh.size === 0) {
+    reportSkillChanges(workspace.scope, plan);
 
     return;
   }
@@ -309,6 +410,18 @@ async function runInstall(workspace: Workspace, options: InstallOptions) {
 
   try {
     const prepared = await prepareSkills(workspace.scope, plan.lock, plan.actions, cache);
+
+    if (flags.dryRun) {
+      const changed = prepared.filter((item) => !isUpToDate(item));
+      reportSkillChanges(
+        workspace.scope,
+        plan,
+        new Set(changed.map((item) => item.action.skill.name))
+      );
+
+      return;
+    }
+
     warnChangedSources(prepared);
     const isUnchanged = (item: PreparedSkill) => isUpToDate(item);
 
@@ -385,13 +498,14 @@ async function runPrune(workspace: Workspace): Promise<Set<string>> {
     ...full,
     actions: full.actions.filter((action) => action.kind === "remove"),
     links: new Map(),
+    repairs: new Map(),
     unlinks: new Map(),
   };
 
   await assertPathsUsable(candidate, plan, []);
 
   if (flags.dryRun) {
-    printPlan(plan);
+    reportSkillChanges(workspace.scope, plan);
 
     return new Set(stale);
   }
@@ -517,57 +631,14 @@ function warnAboutHarnesses(plan: SkillPlan) {
 }
 
 function frozenError(problems: string[]) {
+  Ui.hint(`Run ${Ui.code("arc sync")} locally, then commit the changes.`);
+
   return new OperationError(
     [
-      "The skills do not match the locks, and --frozen-lockfile allows no change:",
+      "Skills or locks are out of date, and --frozen-lockfile prevents changes.",
       ...problems.map((problem) => `  ${problem}`),
     ].join("\n")
   );
-}
-
-function printPlan(plan: SkillPlan) {
-  const lines = [
-    ...plan.actions.flatMap((action) => describePlannedAction(action)),
-    ...[...plan.links].map(
-      ([name, adapters]) =>
-        `Would add ${name} to ${adapters.map((adapter) => adapter.id).join(", ")}.`
-    ),
-    ...[...plan.unlinks].map(
-      ([name, adapters]) =>
-        `Would remove ${name} from ${adapters.map((adapter) => adapter.id).join(", ")}.`
-    ),
-  ];
-
-  Ui.info(lines.length > 0 ? lines.join("\n") : "Skills are up to date.");
-}
-
-const ReasonText = {
-  changed: "the manifest entry changed",
-  forced: "--force",
-  new: "new",
-  update: "update",
-} as const;
-
-function describePlannedAction(action: SkillAction) {
-  switch (action.kind) {
-    case "install": {
-      return [
-        `Would install ${action.skill.name} from ${action.skill.entry.source} (${ReasonText[action.reason]}).`,
-      ];
-    }
-
-    case "restore": {
-      return [`Would restore ${action.skill.name} (it is ${action.state}).`];
-    }
-
-    case "remove": {
-      return [`Would remove ${action.name}.`];
-    }
-
-    default: {
-      return [];
-    }
-  }
 }
 
 async function selectSkills(found: DiscoveredSkill[], requested: string[] | undefined) {
@@ -690,6 +761,7 @@ export async function getSkillRows(workspace: Workspace): Promise<SkillRow[]> {
         declaredIn: isOwn ? undefined : location,
         local: workspace.scope.local !== undefined,
         name,
+        harnesses: item.targets.map((adapter) => adapter.id),
         source: describeSource(item.entry),
         status: await getSkillState(scope, lock, item),
       };

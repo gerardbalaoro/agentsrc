@@ -2,10 +2,17 @@ import { defineCommand } from "@crustjs/core";
 import { ZodError } from "zod";
 
 import { JsonFlagDef } from "#commands/flags.ts";
-import { UsageError } from "#errors.ts";
+import { ReportedError, UsageError } from "#errors.ts";
+import { HarnessNames } from "#harness/ids.ts";
 import { AllAdapters } from "#harness/registry.ts";
 import { Ui } from "#ui.ts";
-import { createReport, formatReport, reportTitle } from "#usage/report.ts";
+import {
+  createReport,
+  creditLabel,
+  formatReport,
+  hasClaimableReset,
+  reportTitle,
+} from "#usage/report.ts";
 import { resetUsage } from "#usage/reset.ts";
 
 const HarnessArg = {
@@ -34,32 +41,61 @@ const ResetCommand = defineCommand(
         },
       })
       .action(async ({ args, flags }) => {
+        if (!flags.json) {
+          Ui.frame();
+        }
+
         const selected = await chooseResetAccount(args.harness);
 
         if (!selected) {
           return;
         }
 
-        const result = await resetUsage(selected.provider, selected.account, {
-          next: flags.next ?? false,
-          yes: flags.yes ?? false,
-          credit: flags.credit,
-          requestId: flags["request-id"],
-        });
+        const { agent, account } = selected;
+
+        // Without a frame, steps such as the request ID still reach stderr for recovery.
+        const ui = flags.json ? { ...Ui, step: (message: string) => Ui.info(message) } : Ui;
+
+        const result = await resetUsage(
+          agent,
+          account,
+          {
+            next: flags.next ?? false,
+            yes: flags.yes ?? false,
+            credit: flags.credit,
+            requestId: flags["request-id"],
+          },
+          ui
+        );
 
         if (!result) {
           return;
         }
 
+        const { claim, credit, identity, restores } = result;
+
         if (flags.json) {
-          Ui.json(result);
-        } else if (result.success) {
-          Ui.success(`${selected.provider}: reset claimed.`);
+          Ui.json(claim);
         }
 
-        if (!result.success) {
-          throw new Error(`Reset was not confirmed: ${result.outcome}.`);
+        if (!claim.success) {
+          throw new Error(`${agent.name} didn’t claim the reset (${claim.outcome}).`);
         }
+
+        if (flags.json) {
+          return;
+        }
+
+        Ui.box(
+          "Claimed 1 reset",
+          [
+            `${Ui.style("green", "✓", true, process.stderr)} ${credit ? creditLabel(credit) : "Reset"}`,
+            field("Agent", agent.name),
+            ...(identity ? [field("Account", identity)] : []),
+            ...(restores.length > 0 ? [field("Restores", restores.join(", "))] : []),
+          ],
+          true
+        );
       })
 );
 
@@ -72,12 +108,23 @@ export const UsageCommand = defineCommand(
       .flags(JsonFlagDef)
       .add(ResetCommand)
       .action(async ({ args, flags }) => {
+        if (flags.json) {
+          Ui.quiet();
+        } else {
+          Ui.frame();
+        }
+
         const selected = args.harness
           ? [selectHarness(args.harness)]
           : AllAdapters.filter((adapter) => adapter.detect() && adapter.usage);
 
         const progress =
-          !flags.json && process.stderr.isTTY && !process.env.CI ? Ui.spinner() : undefined;
+          !flags.json &&
+          Ui.isInteractive() &&
+          process.env.NO_COLOR === undefined &&
+          process.env.TERM !== "dumb"
+            ? Ui.spinner()
+            : undefined;
 
         progress?.start("Checking usage");
 
@@ -90,6 +137,7 @@ export const UsageCommand = defineCommand(
             }
 
             const { provider } = source;
+            const name = HarnessNames[adapter.id];
 
             try {
               const account = await source.connect();
@@ -97,23 +145,36 @@ export const UsageCommand = defineCommand(
               if (!account) {
                 return {
                   provider,
+                  name,
                   report: null,
                   error: args.harness ? `Sign in with the ${provider} CLI first.` : null,
+                  message: args.harness ? `Sign in with the ${name} CLI first.` : null,
                 };
               }
 
               const snapshot = await account.read();
 
-              return { provider, report: createReport(snapshot, Date.now()), error: null };
-            } catch (error) {
-              // Schema errors can contain fragments of untrusted provider responses.
               return {
                 provider,
+                name,
+                report: createReport(snapshot, Date.now()),
+                error: null,
+                message: null,
+              };
+            } catch (error) {
+              // Schema errors can contain fragments of untrusted provider responses.
+              const isKnown = error instanceof Error && !(error instanceof ZodError);
+
+              return {
+                provider,
+                name,
                 report: null,
-                error:
-                  error instanceof Error && !(error instanceof ZodError)
-                    ? error.message
-                    : `${provider}: unexpected provider response. Try updating agentsrc.`,
+                error: isKnown
+                  ? error.message
+                  : `${provider}: unexpected provider response. Try updating agentsrc.`,
+                message: isKnown
+                  ? capitalize(error.message.replace(`${provider}: `, ""))
+                  : `Unexpected response from ${name}.`,
               };
             }
           })
@@ -129,22 +190,43 @@ export const UsageCommand = defineCommand(
 
         if (flags.json) {
           Ui.json({ providers: reports, errors });
-        } else {
-          for (const report of reports) {
-            Ui.note(formatReport(report, Date.now(), true), reportTitle(report, true));
+
+          if (reports.length === 0 || errors.length > 0) {
+            throw new ReportedError("Could not retrieve all requested provider usage.");
           }
 
-          for (const error of errors) {
-            Ui.warn(error.message);
+          return;
+        }
+
+        const columns = process.stderr.isTTY ? process.stderr.columns : undefined;
+
+        for (const result of results) {
+          if (result.report) {
+            const title = reportTitle(result.report, result.name, true);
+            const lines = formatReport(result.report, Date.now(), { color: true, columns });
+
+            Ui.box(title, lines.split("\n"));
+          } else if (result.message) {
+            Ui.failure(
+              `${Ui.style("cyan", result.name, true, process.stderr)}  ${Ui.style("red", "Unavailable", true, process.stderr)}\n${result.message}`
+            );
           }
         }
 
-        if (reports.length === 0 || errors.length > 0) {
+        if (errors.length > 0) {
           throw new Error(
-            reports.length === 0 && errors.length === 0
-              ? "No detected harness logins found. Sign in with a supported harness first."
-              : "Could not retrieve all requested provider usage."
+            `Unable to fetch usage for ${errors.length} ${errors.length === 1 ? "agent" : "agents"}.`
           );
+        }
+
+        if (reports.length === 0) {
+          throw new Error(
+            "No signed-in agents found. Sign in to a supported agent, then try again."
+          );
+        }
+
+        if (reports.some((report) => hasClaimableReset(report))) {
+          Ui.hint(`Run ${Ui.code("arc usage reset")} to claim a banked reset.`);
         }
       })
 );
@@ -171,16 +253,17 @@ async function chooseResetAccount(harness: string | undefined) {
     }
 
     const account = await source.connect();
+    const name = HarnessNames[adapter.id];
 
     if (!account) {
-      throw new Error(`Sign in with the ${source.provider} CLI first.`);
+      throw new Error(`Sign in with the ${name} CLI first.`);
     }
 
-    return { provider: source.provider, account };
+    return { agent: { id: adapter.id, name, provider: source.provider }, account };
   }
 
   if (!Ui.isInteractive()) {
-    throw new UsageError("Run interactively to choose a harness, or pass a harness name.");
+    throw new UsageError("Run in a terminal to choose an agent, or pass a harness name.");
   }
 
   const connections = await Promise.all(
@@ -193,22 +276,30 @@ async function chooseResetAccount(harness: string | undefined) {
 
       const account = await source.connect();
 
-      return account?.claimReset
-        ? { harness: adapter.id, provider: source.provider, account }
-        : null;
+      const agent = { id: adapter.id, name: HarnessNames[adapter.id], provider: source.provider };
+
+      return account?.claimReset ? { agent, account } : null;
     })
   );
 
   const accounts = connections.filter((connection) => connection !== null);
 
   if (accounts.length === 0) {
-    throw new Error("No detected harness logins support reset claims.");
+    throw new Error("No signed-in agent supports claiming resets.");
   }
 
   const chosen = await Ui.pick(
-    "Choose a harness",
-    accounts.map((item) => ({ value: item.harness, label: item.harness }))
+    "Which agent’s reset do you want to claim?",
+    accounts.map(({ agent }) => ({ value: agent.id, label: agent.name }))
   );
 
-  return accounts.find((item) => item.harness === chosen) ?? null;
+  return accounts.find(({ agent }) => agent.id === chosen) ?? null;
+}
+
+function field(label: string, value: string) {
+  return `  ${Ui.style("dim", `${label}:`, true, process.stderr)} ${value}`;
+}
+
+function capitalize(value: string) {
+  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }

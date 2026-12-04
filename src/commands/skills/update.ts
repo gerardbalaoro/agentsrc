@@ -1,6 +1,12 @@
 import { defineCommand } from "@crustjs/core";
 
-import { CommonFlagDefs, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
+import {
+  CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
+  LocalFlagDef,
+  openWorkspace,
+} from "#commands/flags.ts";
 import { updateSkills } from "#skills/index.ts";
 
 export const UpdateCommand = defineCommand(
@@ -14,8 +20,9 @@ export const UpdateCommand = defineCommand(
         type: "string",
         variadic: true,
       })
-      .flags({ ...CommonFlagDefs, ...LocalFlagDef })
+      .flags({ ...CommonFlagDefs, ...MutationFlagDefs, ...LocalFlagDef })
       .action(async ({ args, flags }) => {
+        startMutation(flags);
         await updateSkills(await openWorkspace(flags), args.names ?? []);
       })
 );

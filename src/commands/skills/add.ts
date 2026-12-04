@@ -1,7 +1,14 @@
 import { defineCommand } from "@crustjs/core";
 import type { FlagsDef } from "@crustjs/core";
 
-import { CommonFlagDefs, ForceFlagDef, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
+import {
+  CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
+  ForceFlagDef,
+  LocalFlagDef,
+  openWorkspace,
+} from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
 import { addSkills } from "#skills/index.ts";
 
@@ -47,8 +54,22 @@ export const AddCommand = defineCommand(
         name: "source",
         type: "string",
       })
-      .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...ForceFlagDef, ...AddSkillFlagDefs })
+      .flags({
+        ...CommonFlagDefs,
+        ...MutationFlagDefs,
+        ...LocalFlagDef,
+        ...ForceFlagDef,
+        ...AddSkillFlagDefs,
+      })
       .action(async ({ args, flags }) => {
+        if (!flags.list || flags.json) {
+          startMutation(flags);
+        }
+
+        if (flags.json && flags.list) {
+          throw new UsageError("--json reports changes and cannot be used with --list.");
+        }
+
         if (args.source === undefined) {
           throw new UsageError("`skills add` needs a source.");
         }

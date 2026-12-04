@@ -55,6 +55,16 @@ The `init`, `sync`, `skills`, and `mcp` commands accept these flags:
 `arc usage` has separate options and does not require a manifest. The npm installation provides
 `arc` and `agentsrc`; standalone archives also provide `agents`.
 
+## Command Output
+
+`init`, `sync`, the skill and MCP change commands, and `arc usage` show their steps and results in a
+frame, with one box for each kind of change. Use `--dry-run` to see planned changes and `--verbose`
+to show affected paths. `list` prints its results to stdout.
+
+Human-readable change output goes to stderr. Pass `--json` to read a report on stdout with `dryRun`,
+`changes`, `warnings`, and `errors`. Use `--yes` to approve changes in a script. An unsuccessful
+command still returns a nonzero exit code.
+
 ## Agent Selection
 
 Supported IDs are `claude-code`, `codex`, and `opencode` (OpenCode v2).

@@ -1,7 +1,14 @@
 import { defineCommand } from "@crustjs/core";
 import type { FlagsDef } from "@crustjs/core";
 
-import { CommonFlagDefs, ForceFlagDef, LocalFlagDef, openWorkspace } from "#commands/flags.ts";
+import {
+  CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
+  ForceFlagDef,
+  LocalFlagDef,
+  openWorkspace,
+} from "#commands/flags.ts";
 import { completeAddRequest } from "#commands/mcp/prompt.ts";
 import { addServer } from "#mcp/index.ts";
 import { hasServerSourcePrefix, parsePairs } from "#mcp/spec.ts";
@@ -82,8 +89,15 @@ export function createAddCommand(tail: string[] | undefined) {
           name: "spec",
           type: "string",
         })
-        .flags({ ...CommonFlagDefs, ...LocalFlagDef, ...ForceFlagDef, ...AddServerFlagDefs })
+        .flags({
+          ...CommonFlagDefs,
+          ...MutationFlagDefs,
+          ...LocalFlagDef,
+          ...ForceFlagDef,
+          ...AddServerFlagDefs,
+        })
         .action(async ({ args, flags, rawArgs, signal }) => {
+          startMutation(flags);
           const { spec, command: commandArgs } = resolveAddInput(args.spec ?? "", rawArgs, tail);
           const request = toAddRequest(spec, commandArgs ?? [], flags);
 

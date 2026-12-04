@@ -1,5 +1,7 @@
 import { OperationError, UsageError } from "#errors.ts";
 import type { HarnessId } from "#harness/ids.ts";
+import { displayPath, displaySource, labelField } from "#ledger.ts";
+import type { Change } from "#ledger.ts";
 import { assertPrivateFiles, findRepository, withCheckoutLock } from "#local/git.ts";
 import {
   createAgentsLock,
@@ -23,6 +25,7 @@ import {
 } from "#scope.ts";
 import type { Scope } from "#scope.ts";
 import { Ui } from "#ui.ts";
+import { isSameValue } from "#util/config-value.ts";
 import type { ConfigValue } from "#util/config-value.ts";
 import { readText } from "#util/read-text.ts";
 
@@ -138,12 +141,6 @@ export async function loadWorkspace(
     (url) => lockedHashes[url] !== current.remoteHashes[url]
   );
 
-  if (flags.frozen && hasRemoteDrift) {
-    throw new OperationError(
-      "A frozen run does not accept added, removed or changed remote manifest pins."
-    );
-  }
-
   const changed = Object.keys(lockedHashes).filter((url) => {
     const hash = current.remoteHashes[url];
 
@@ -153,6 +150,12 @@ export async function loadWorkspace(
   if (changed.length > 0 && !options.reviewRemoteChanges) {
     const locked = await resolveLockedManifest(manifestFile, lockedHashes);
     await approveRemoteChange(changed, describeChange(locked, manifest), flags);
+  }
+
+  if (flags.frozen && hasRemoteDrift) {
+    throw new OperationError(
+      "A frozen run does not accept added, removed or changed remote manifest pins."
+    );
   }
 
   return {
@@ -386,70 +389,114 @@ async function resolveLockedManifest(manifestFile: string, lockedHashes: Record<
   }
 }
 
-async function approveRemoteChange(urls: string[], change: string[], flags: CommonFlags) {
-  const summary = [
-    "These extended manifests changed since they were locked:",
-    ...urls.map((url) => `  ${url}`),
-    ...change,
-  ].join("\n");
+async function approveRemoteChange(
+  urls: string[],
+  changes: Change[] | undefined,
+  flags: CommonFlags
+) {
+  Ui.warn("Inherited manifests changed since they were locked.");
 
-  if (flags.frozen) {
-    throw new OperationError(`${summary}\nA frozen run does not accept the change.`);
+  for (const url of urls) {
+    Ui.info(`  ${displayField("url", url)}`);
   }
 
-  Ui.info(summary);
+  if (changes === undefined) {
+    Ui.info("The locked copy is no longer available, so arc cannot show what changed.");
+  } else if (changes.length === 0) {
+    Ui.info("No skill or MCP server changed.");
+  } else if (!flags.frozen && (flags.yes || flags.dryRun)) {
+    Ui.inheritedChanges(changes);
+  } else {
+    Ui.showInherited(changes);
+  }
 
-  if (flags.yes) {
+  if (flags.frozen) {
+    throw new OperationError("A frozen run does not accept inherited manifest changes.");
+  }
+
+  if (flags.yes || flags.dryRun) {
     return;
   }
 
   if (!Ui.isInteractive()) {
-    throw new OperationError("Run the command again with --yes to accept the change.");
+    Ui.hint(`Review them with ${Ui.code("--dry-run")}, or accept them with ${Ui.code("--yes")}.`);
+    throw new OperationError("These changes need your approval before arc applies them.");
   }
 
-  const isAccepted = await Ui.confirm("Accept the change and update the lock?");
-
-  if (!isAccepted) {
-    throw new OperationError("The change was not accepted. Nothing was written.");
+  if (!(await Ui.confirm("Accept these changes and update the lock?"))) {
+    throw new OperationError("You declined the inherited changes.");
   }
 }
 
 function describeChange(locked: ResolvedManifest | "unavailable", current: ResolvedManifest) {
   if (locked === "unavailable") {
-    return ["The locked copy is not in the cache, so the difference cannot be shown."];
+    return;
   }
 
-  const lines = [
-    ...describeTable("skills", locked.skills, current.skills),
+  return [
+    ...describeTable("skill", locked.skills, current.skills),
     ...describeTable("mcp", locked.mcp, current.mcp),
   ];
-
-  return lines.length > 0 ? lines : ["No skill or MCP entry changed."];
 }
 
-function describeTable<Entry>(
-  table: string,
+function describeTable<Entry extends object>(
+  kind: Change["kind"],
   locked: Record<string, { entry: Entry }>,
   current: Record<string, { entry: Entry }>
 ) {
   const names = [...new Set([...Object.keys(locked), ...Object.keys(current)])].toSorted();
 
-  return names.flatMap((name) => {
-    const before = locked[name]?.entry;
-    const after = current[name]?.entry;
+  return names.flatMap((name): Change[] => {
+    const before = new Map<string, ConfigValue>(Object.entries(locked[name]?.entry ?? {}));
+    const after = new Map<string, ConfigValue>(Object.entries(current[name]?.entry ?? {}));
+    const keys = [...new Set([...before.keys(), ...after.keys()])].toSorted();
 
-    if (before === undefined) {
-      return [`  + ${table}.${name}: ${JSON.stringify(after)}`];
+    const fields = keys.flatMap((key): [string, string][] => {
+      const oldValue = before.get(key);
+      const newValue = after.get(key);
+
+      if (isSameValue(oldValue, newValue)) {
+        return [];
+      }
+
+      if (["headers", "env", "args"].includes(key)) {
+        return [[labelField(key), "Changed"]];
+      }
+
+      const value =
+        locked[name] && current[name]
+          ? `${displayField(key, oldValue)} → ${displayField(key, newValue)}`
+          : displayField(key, newValue ?? oldValue);
+
+      return [[labelField(key), value]];
+    });
+
+    if (fields.length === 0) {
+      return [];
     }
 
-    if (after === undefined) {
-      return [`  - ${table}.${name}`];
-    }
+    const actions = { added: "add", removed: "remove", changed: "update" } as const;
+    const status = locked[name] ? "changed" : "added";
+    const action = current[name] ? actions[status] : actions.removed;
 
-    const isSame = JSON.stringify(before) === JSON.stringify(after);
+    const detail = fields.map(([label, value]) => `${label}: ${value}`).join(", ");
 
-    return isSame ? [] : [`  ~ ${table}.${name}: ${JSON.stringify(after)}`];
+    return [{ action, kind, name, detail, fields }];
   });
+}
+
+function displayField(key: string, value: ConfigValue | undefined): string {
+  if (value === undefined) {
+    return "(unset)";
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => displayField(key, item)).join(", ");
+  }
+
+  const text = String(value).replaceAll(/[\r\n]/gu, " ");
+
+  return key === "url" || key === "source" ? displaySource(text) : displayPath(text);
 }
 
 /**

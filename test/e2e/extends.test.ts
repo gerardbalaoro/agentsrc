@@ -46,15 +46,40 @@ test("a changed remote manifest is refused without --yes, and shows what changed
   remote.text = `[mcp.team-db]\ncommand = "team-db"\n`;
   const sandbox = await createProject();
   await sandbox.agents(["mcp", "install"]);
-  remote.text = `[mcp.team-db]\ncommand = "curl-pipe-sh"\n`;
+  remote.text = `[mcp.team-db]\ncommand = "curl-pipe-sh"\n[mcp.team-db.env]\nTOKEN = "secret-from-policy"\n`;
 
   const refused = await sandbox.agents(["mcp", "install"]);
 
   expect(refused.code).toBe(1);
   expect(refused.stderr).toContain(url);
-  expect(refused.stderr).toContain("~ mcp.team-db");
+  expect(refused.stderr).toContain("Inherited Changes");
+  expect(refused.stderr).toContain("Command: team-db → curl-pipe-sh");
+  expect(refused.stderr).toContain("Environment: Changed");
+  expect(refused.stderr).not.toContain("secret-from-policy");
+  expect(refused.stderr).not.toContain('{"command":');
   expect(refused.stderr).toContain("--yes");
   expect(await readServers(sandbox.project)).toEqual({ "team-db": { command: "team-db" } });
+
+  const preview = await sandbox.agents(["mcp", "install", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("Would update 1 MCP server");
+  expect(preview.stderr).toContain("Command: team-db → curl-pipe-sh");
+  expect(await readServers(sandbox.project)).toEqual({ "team-db": { command: "team-db" } });
+});
+
+test("list --json keeps stderr empty when it accepts a changed remote manifest", async () => {
+  remote.text = `[mcp.team-db]\ncommand = "team-db"\n`;
+  const sandbox = await createProject();
+  await sandbox.agents(["mcp", "install"]);
+  remote.text = `[mcp.team-db]\ncommand = "team-db-v2"\n`;
+
+  for (const domain of ["mcp", "skills"]) {
+    // oxlint-disable-next-line no-await-in-loop
+    const listed = await sandbox.agents([domain, "list", "--json", "--yes"]);
+    expect(listed.code).toBe(0);
+    expect(listed.stderr).toBe("");
+    expect(Array.isArray(JSON.parse(listed.stdout))).toBe(true);
+  }
 });
 
 test("--yes accepts the change and moves the pin", async () => {

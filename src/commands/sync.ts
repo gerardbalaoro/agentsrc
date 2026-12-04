@@ -2,6 +2,8 @@ import { defineCommand } from "@crustjs/core";
 
 import {
   CommonFlagDefs,
+  MutationFlagDefs,
+  startMutation,
   InstallFlagDefs,
   openLocalLayer,
   openWorkspace,
@@ -9,8 +11,10 @@ import {
   pruneLocalLayer,
 } from "#commands/flags.ts";
 import { installServers } from "#mcp/index.ts";
+import { hasEntry } from "#scope.ts";
 import { installSkills } from "#skills/index.ts";
-import { withLocalState } from "#workspace.ts";
+import { Ui } from "#ui.ts";
+import { hasLocalLayer, withLocalState } from "#workspace.ts";
 
 export const SyncCommand = defineCommand(
   "sync",
@@ -19,24 +23,38 @@ export const SyncCommand = defineCommand(
       "Install skills, then MCP servers, from the manifest. A project also applies its local manifest.",
   },
   (command) =>
-    command.flags({ ...CommonFlagDefs, ...InstallFlagDefs }).action(async ({ flags }) => {
-      const shared = await openWorkspace(flags);
-      const options = { force: flags.force ?? false };
+    command
+      .flags({ ...CommonFlagDefs, ...MutationFlagDefs, ...InstallFlagDefs })
+      .action(async ({ flags }) => {
+        startMutation(flags);
+        const shared = await openWorkspace(flags);
 
-      // No other run changes the local layer between the preflight and the steps it checked.
-      await withLocalState(shared, async () => {
-        await pruneLocalLayer(shared, { mcp: true, skills: true });
-        await installSkills(shared, options);
-        // A local server that cannot be written stops the run before the shared one is removed.
-        await preflightServers(shared, options);
-        await installServers(shared, options);
-        // The local layer is read after the shared install, so it sees the shared names as they are now.
-        const local = await openLocalLayer(shared);
+        if (
+          !hasEntry(shared.manifestFile) &&
+          !shared.hasLock &&
+          (shared.scope.kind !== "project" || !hasLocalLayer(shared.scope.root))
+        ) {
+          Ui.info(`No manifest found. Run arc init${flags.global ? " -g" : ""} to create one.`);
 
-        if (local !== undefined) {
-          await installSkills(local, options);
-          await installServers(local, options);
+          return;
         }
-      });
-    })
+
+        const options = { force: flags.force ?? false };
+
+        // No other run changes the local layer between the preflight and the steps it checked.
+        await withLocalState(shared, async () => {
+          await pruneLocalLayer(shared, { mcp: true, skills: true });
+          await installSkills(shared, options);
+          // A local server that cannot be written stops the run before the shared one is removed.
+          await preflightServers(shared, options);
+          await installServers(shared, options);
+          // The local layer is read after the shared install, so it sees the shared names as they are now.
+          const local = await openLocalLayer(shared);
+
+          if (local !== undefined) {
+            await installSkills(local, options);
+            await installServers(local, options);
+          }
+        });
+      })
 );

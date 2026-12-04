@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 
 import type { Snapshot } from "#usage/model.ts";
-import { createReport, formatReport, reportTitle } from "#usage/report.ts";
+import {
+  createReport,
+  creditLabel,
+  formatReport,
+  hasClaimableReset,
+  reportTitle,
+} from "#usage/report.ts";
 
 const Now = Date.parse("2026-11-16T12:00:00Z");
 
@@ -38,18 +44,18 @@ test("compact display keeps the next credit expiry and omits IDs and diagnostics
   const output = formatReport(report, Now);
   expect(output).toContain("75% left");
   expect(output).not.toContain("pace");
-  expect(output).toContain("next expires in 4d");
+  expect(output).toContain("Next expires in 4d");
   expect(output).not.toContain("private-credit-id");
   expect(output).not.toContain("Long inventory");
-  expect(output.split("\n")).toHaveLength(2);
+  expect(output.split("\n")).toHaveLength(3);
   expect(report.resets.credits[0]?.id).toBe("private-credit-id");
 });
 
 test("provider headings identify the account and fall back to its ID", () => {
-  expect(reportTitle(createReport(Example, Now))).toBe("Codex · person@example.test");
+  expect(reportTitle(createReport(Example, Now))).toBe("Codex  person@example.test · Plus");
   expect(
     reportTitle(createReport({ ...Example, account: { name: null, id: "account-a" } }, Now))
-  ).toBe("Codex · account-a");
+  ).toBe("Codex  account-a · Plus");
 });
 
 test("compact display distinguishes a reached limit from a reset that needs refreshing", () => {
@@ -65,10 +71,10 @@ test("compact display distinguishes a reached limit from a reset that needs refr
     ],
   };
 
-  expect(formatReport(createReport(snapshot, Now), Now)).toContain("limit reached");
-  expect(reportTitle(createReport(snapshot, Now))).toContain("LIMIT REACHED");
+  expect(formatReport(createReport(snapshot, Now), Now)).not.toContain("Refresh Due");
+  expect(reportTitle(createReport(snapshot, Now))).toContain("Limit Reached");
   expect(formatReport(createReport(snapshot, Now + 3_600_000), Now + 3_600_000)).toContain(
-    "refresh due"
+    "Refresh Due"
   );
 });
 
@@ -90,7 +96,7 @@ test("reports show remaining allowance and reset timing without projections", ()
   expect(output).toContain("in 30m");
   expect(output).not.toContain("pace");
   expect(output).not.toContain("runs out");
-  expect(output.split("\n")).toHaveLength(2);
+  expect(output.split("\n")[0]).toContain("Resets in 30m");
   expect(report.windows[0]).toEqual({
     label: "Usage primary",
     usedPercent: 75,
@@ -116,8 +122,8 @@ test("unknown credit expiries are not displayed as non-expiring", () => {
     Now
   );
 
-  expect(formatReport(report, Now)).toContain("expiry unknown");
-  expect(formatReport(report, Now)).not.toContain("does not expire");
+  expect(formatReport(report, Now)).toContain("Expiry unknown");
+  expect(formatReport(report, Now)).not.toContain("Never expires");
 });
 
 test("unsupported reset claims are omitted from the compact display", () => {
@@ -130,7 +136,7 @@ test("unsupported reset claims are omitted from the compact display", () => {
     Now
   );
 
-  expect(formatReport(report, Now)).not.toContain("Resets");
+  expect(formatReport(report, Now)).not.toContain("Banked Resets");
   expect(report.resets.supported).toBe(false);
   expect(reportTitle(report)).toStartWith("OpenCode Go");
 });
@@ -142,7 +148,36 @@ for (const available of [0, null]) {
       Now
     );
 
-    expect(formatReport(report, Now)).not.toContain("Resets");
+    expect(formatReport(report, Now)).not.toContain("Banked Resets");
     expect(report.resets.available).toBe(available);
   });
 }
+
+test("a narrow terminal moves each reset time to its own line", () => {
+  const output = formatReport(createReport(Example, Now), Now, { columns: 40 });
+
+  expect(output.split("\n").slice(0, 2)).toEqual([
+    "Weekly  ██████░░   75% left",
+    "        Resets in 3d",
+  ]);
+});
+
+test("raw reset names read as the limits they restore", () => {
+  expect(creditLabel({ label: "five_hour" })).toBe("5h reset");
+  expect(creditLabel({ label: "seven_day_opus" })).toBe("Weekly Opus reset");
+  expect(creditLabel({ label: "five_hour, seven_day" })).toBe("5h + Weekly reset");
+  expect(creditLabel({ label: "codex_rate_limits" })).toBe("Full reset");
+  expect(creditLabel({ label: "Fable reset (returns Fable weekly usage)" })).toBe(
+    "Fable reset (returns Fable weekly usage)"
+  );
+});
+
+test("a banked count without a claimable credit shows the count but offers no claim", () => {
+  const report = createReport(
+    { ...Example, resets: { available: 2, credits: [], note: null } },
+    Now
+  );
+
+  expect(formatReport(report, Now)).toContain("Banked Resets: 2");
+  expect(hasClaimableReset(report)).toBe(false);
+});
