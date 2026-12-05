@@ -36,8 +36,9 @@ export const RemoveCommand = defineCommand(
           return;
         }
 
-        // Without names, a terminal offers the list; a script still gets the usage error.
-        if (!flags.interactive && (flags.yes || !canPrompt())) {
+        // Without names, a terminal offers the list, and `--yes` only skips its confirmation. A script
+        // without a terminal still gets the usage error.
+        if (!flags.interactive && !canPrompt()) {
           throw new UsageError("`skills remove` needs at least one skill name, or -i.");
         }
 

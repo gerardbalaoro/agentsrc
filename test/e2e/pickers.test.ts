@@ -58,23 +58,26 @@ TerminalTest("skills remove with no names asks in a terminal, and Escape keeps b
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).toBe(Manifest);
 });
 
-TerminalTest("--yes removes the chosen server without asking", async () => {
-  const sandbox = await createProject();
+TerminalTest(
+  "remove --yes with no names lists servers and removes the chosen one without asking",
+  async () => {
+    const sandbox = await createProject();
 
-  const result = await drive(
-    sandbox,
-    ["mcp", "remove", "-i", "--yes"],
-    [
-      ["Filter:", "docs"],
-      ["1 match", Enter],
-    ]
-  );
+    const result = await drive(
+      sandbox,
+      ["mcp", "remove", "--yes"],
+      [
+        ["Filter:", "docs"],
+        ["1 match", Enter],
+      ]
+    );
 
-  expect(result.code, result.output).toBe(0);
-  const manifest = await readFileText(sandbox.project, ".agents/agents.toml");
-  expect(manifest).toContain("[mcp.db]");
-  expect(manifest).not.toContain("[mcp.docs]");
-});
+    expect(result.code, result.output).toBe(0);
+    const manifest = await readFileText(sandbox.project, ".agents/agents.toml");
+    expect(manifest).toContain("[mcp.db]");
+    expect(manifest).not.toContain("[mcp.docs]");
+  }
+);
 
 TerminalTest("skills list -i shows a skill's description and can remove it", async () => {
   const sandbox = await createProject();
