@@ -2,6 +2,7 @@ import { defineCommand } from "@crustjs/core";
 
 import {
   assertCanPrompt,
+  canPrompt,
   chooseNames,
   CommonFlagDefs,
   confirmRemoval,
@@ -14,7 +15,6 @@ import {
 import { UsageError } from "#errors.ts";
 import { getServerOptions } from "#mcp/browse.ts";
 import { removeServers } from "#mcp/index.ts";
-import { Ui } from "#ui.ts";
 
 export const RemoveCommand = defineCommand(
   "remove",
@@ -41,7 +41,7 @@ export const RemoveCommand = defineCommand(
         }
 
         // Without names, a terminal offers the list; a script still gets the usage error.
-        if (!flags.interactive && (flags.yes || !Ui.isInteractive())) {
+        if (!flags.interactive && (flags.yes || !canPrompt())) {
           throw new UsageError("`mcp remove` needs at least one server name, or -i.");
         }
 

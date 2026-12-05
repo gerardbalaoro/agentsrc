@@ -60,6 +60,12 @@ interface Ledger {
   noChanges?: string;
 }
 
+const EnterAlternateScreen = "\u001B[?1049h";
+const LeaveAlternateScreen = "\u001B[?1049l";
+
+/** Erases the screen and moves the cursor to its top left corner. */
+const ClearScreen = "\u001B[2J\u001B[H";
+
 const Changes = new AsyncLocalStorage<Ledger>();
 const Output = new AsyncLocalStorage<(message: UiMessage) => void>();
 
@@ -418,6 +424,25 @@ export const Ui = {
     return isCancel(value) ? null : value;
   },
 
+  /**
+   * Runs `run` on the terminal's alternate screen, as `less` and `vim` do, so its prompts leave
+   * nothing in the scrollback. `clear` starts a fresh screen; it also returns to the alternate
+   * screen after a terminal editor has left it. The normal screen comes back when `run` ends,
+   * and when the process exits during it.
+   */
+  async onAlternateScreen<Result>(run: (clear: () => void) => Promise<Result>) {
+    process.once("exit", leaveAlternateScreen);
+
+    try {
+      return await run(() => {
+        process.stderr.write(`${EnterAlternateScreen}${ClearScreen}`);
+      });
+    } finally {
+      process.off("exit", leaveAlternateScreen);
+      leaveAlternateScreen();
+    }
+  },
+
   /** A titled box of text between prompts, such as the details of one entry. */
   note(title: string, lines: string[]) {
     note(lines.join("\n"), title, { output: process.stderr });
@@ -555,6 +580,10 @@ export const Ui = {
     process.stderr.write(`${paint("yellow", "▲")} ${message}\n`);
   },
 };
+
+function leaveAlternateScreen() {
+  process.stderr.write(LeaveAlternateScreen);
+}
 
 /** Matches search text against an option's label and its full hint, not the shortened one. */
 function createFilter(options: PickOption[]) {

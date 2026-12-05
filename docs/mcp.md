@@ -171,7 +171,8 @@ arc mcp remove -i
 - `list -i`: pick a server to see its source, agents, and problems. Then open the manifest that
   declares it in your editor, update it, or remove it.
 
-These options need an interactive terminal. Scripts should pass names.
+`list -i` uses the whole terminal screen and restores it when you exit, so browsing leaves nothing
+in your scrollback. These options need an interactive terminal. Scripts should pass names.
 
 ### Conflicts and Unsupported Entries
 

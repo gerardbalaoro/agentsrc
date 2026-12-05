@@ -140,7 +140,8 @@ arc skills remove -i
 - `list -i`: pick a skill to see its description, source, agents, and path. Then open it in your
   editor (`$VISUAL` or `$EDITOR`), show it in your file manager, update it, or remove it.
 
-These options need an interactive terminal. Scripts should pass names.
+`list -i` uses the whole terminal screen and restores it when you exit, so browsing leaves nothing
+in your scrollback. These options need an interactive terminal. Scripts should pass names.
 
 ### Conflicts and Local Edits
 

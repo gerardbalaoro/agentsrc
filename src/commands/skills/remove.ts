@@ -10,11 +10,11 @@ import {
   LocalFlagDef,
   openWorkspace,
   assertCanPrompt,
+  canPrompt,
 } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
 import { getSkillOptions } from "#skills/browse.ts";
 import { removeSkills } from "#skills/index.ts";
-import { Ui } from "#ui.ts";
 
 export const RemoveCommand = defineCommand(
   "remove",
@@ -38,7 +38,7 @@ export const RemoveCommand = defineCommand(
         }
 
         // Without names, a terminal offers the list; a script still gets the usage error.
-        if (!flags.interactive && (flags.yes || !Ui.isInteractive())) {
+        if (!flags.interactive && (flags.yes || !canPrompt())) {
           throw new UsageError("`skills remove` needs at least one skill name, or -i.");
         }
 

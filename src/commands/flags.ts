@@ -184,9 +184,17 @@ export function parseAgents(values: string[] | undefined): HarnessId[] | undefin
   });
 }
 
+/**
+ * True when a person can answer the list prompts. A `dumb` terminal cannot move the cursor, which
+ * the lists need to redraw.
+ */
+export function canPrompt() {
+  return Ui.isInteractive() && process.env.TERM !== "dumb";
+}
+
 /** Fails unless a person can answer prompts. `command` is what they ran, such as `skills list -i`. */
 export function assertCanPrompt(command: string) {
-  if (!Ui.isInteractive()) {
+  if (!canPrompt()) {
     throw new UsageError(`arc ${command} needs an interactive terminal.`);
   }
 }
