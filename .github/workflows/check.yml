@@ -112,7 +112,7 @@ jobs:
             runner: macos-15-intel
             extension: ""
           - platform: macos-arm64
-            runner: groundbox-macos
+            runner: macos-15
             extension: ""
           - platform: windows-x64
             runner: windows-2025
