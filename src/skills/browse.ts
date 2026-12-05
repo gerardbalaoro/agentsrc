@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import type { BrowseEntry } from "#browse.tsx";
+import type { BrowseEntry } from "#browse.ts";
 import { skillsDir } from "#scope.ts";
 import { parseFrontmatter, sanitizeMetadata } from "#skills/discover.ts";
 import { describeSkillRow, getListedRows, getSkillRows } from "#skills/index.ts";

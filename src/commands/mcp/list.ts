@@ -42,8 +42,8 @@ export const ListCommand = defineCommand(
         }
 
         const title = shared.scope.kind === "global" ? "Global MCP servers" : "Project MCP servers";
-        // Ink loads only for browsing, so other commands start without it.
-        const { browse } = await import("#browse.tsx");
+        // The panel loads only for browsing, so other commands start without it.
+        const { browse } = await import("#browse.ts");
         const choice = await browse(title, entries);
 
         if (choice === undefined) {

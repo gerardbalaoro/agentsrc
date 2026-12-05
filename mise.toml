@@ -24,3 +24,7 @@ url = "https://registry.npmjs.org/@oven/bun-windows-x64/-/bun-windows-x64-{{vers
 
 [tools.bun.platforms.windows-arm64]
 url = "https://registry.npmjs.org/@oven/bun-windows-aarch64/-/bun-windows-aarch64-{{version}}.tgz"
+
+# The CLI and its terminal panel need Node 24 or later.
+[tools.node]
+version = "24"

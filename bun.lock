@@ -23,6 +23,7 @@
         "react": "19.3.0",
         "semver": "^7.8.6",
         "string-width": "8.2.0",
+        "tui": "0.2.0",
         "turbo": "2.11.13",
         "ultracite": "^8.2.0",
         "wrap-ansi": "10.0.2",
@@ -428,6 +429,8 @@
     "tinypool": ["tinypool@2.2.0", "", {}, "sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ=="],
 
     "to-regex-range": ["to-regex-range@5.0.1", "", { "dependencies": { "is-number": "^7.0.0" } }, "sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ=="],
+
+    "tui": ["tui@0.2.0", "", {}, "sha512-4qpO/gqSPCDb3ybgxyZEAKHS1hbV2HuaPSlNMzOaRSvVpO7eMQG2O6magU00eHpuZVwiLhBkDrCtVBHdd2i1IQ=="],
 
     "turbo": ["turbo@2.11.13", "", { "optionalDependencies": { "@turbo/darwin-64": "2.11.13", "@turbo/darwin-arm64": "2.11.13", "@turbo/linux-64": "2.11.13", "@turbo/linux-arm64": "2.11.13", "@turbo/windows-64": "2.11.13", "@turbo/windows-arm64": "2.11.13" }, "bin": { "turbo": "bin/turbo" } }, "sha512-2EZ8StW6tqaj71HGF60oUOmJrPQHidmZ5dcwv2VORofya9JthVrfZhxbzRMx/QxjPwYi754i2h5RFsZSDzpnaQ=="],
 

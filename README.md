@@ -15,7 +15,7 @@ Keep your agent skills and MCP servers in one configuration file.
 
 ## Installation
 
-Install with npm (Node 22 or later):
+Install with npm (Node 24 or later):
 
 ```bash
 npm install -g agentsrc

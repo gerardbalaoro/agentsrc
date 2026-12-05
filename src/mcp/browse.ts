@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import type { BrowseEntry } from "#browse.tsx";
+import type { BrowseEntry } from "#browse.ts";
 import { describeServerRow, getListedRows } from "#mcp/index.ts";
 import type { PickOption } from "#ui.ts";
 import type { Workspace } from "#workspace.ts";
