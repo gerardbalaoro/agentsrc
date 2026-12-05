@@ -78,10 +78,19 @@ function describeStatus(row: SkillRow) {
   return SkillStatusTexts[row.status];
 }
 
-/** The `description` of an installed `SKILL.md`. Unset when the skill is missing or has none. */
+/**
+ * The `description` of an installed `SKILL.md`. Unset when the skill is missing, has none, or its
+ * frontmatter does not parse: the user may be opening the list to fix it.
+ */
 async function readDescription(file: string) {
   const text = await readText(file);
-  const description = text === undefined ? undefined : parseFrontmatter(text).data?.description;
+  let description: string | undefined;
+
+  try {
+    description = text === undefined ? undefined : parseFrontmatter(text).data?.description;
+  } catch {
+    // Invalid YAML leaves the description unset.
+  }
 
   return description === undefined ? undefined : sanitizeMetadata(description);
 }

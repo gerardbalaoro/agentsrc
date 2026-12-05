@@ -35,6 +35,12 @@ export const ListCommand = defineCommand(
         const local = await openLocalLayer(shared);
         const entries = flags.interactive ? await getServerEntries(shared, local) : [];
 
+        const reload = async () => {
+          const reloaded = await openWorkspace(flags);
+
+          return await getServerEntries(reloaded, await openLocalLayer(reloaded));
+        };
+
         if (entries.length === 0) {
           await listServers(shared, local, { json: flags.json ?? false });
 
@@ -49,6 +55,7 @@ export const ListCommand = defineCommand(
         const choice = await browse({
           title,
           entries,
+          reload,
           confirmRemoval: shouldConfirmRemoval(shared),
         });
 

@@ -53,6 +53,8 @@ export interface BrowseView {
 export interface BrowseOptions {
   title: string;
   entries: BrowseEntry[];
+  /** Reads the entries again, with their workspaces, after the user edits a file. */
+  reload: () => Promise<BrowseEntry[]>;
   /** Asks before a removal. `--yes` and `--dry-run` turn it off. */
   confirmRemoval: boolean;
 }
@@ -85,15 +87,18 @@ export async function browse(
     return outcome.choice;
   }
 
+  let notice: string | undefined;
+
   try {
     await openInEditor(outcome.file);
-
-    return await browse(options, outcome.view);
   } catch (error) {
-    const notice = error instanceof Error ? error.message : "The editor did not start.";
-
-    return await browse(options, { ...outcome.view, notice });
+    notice = error instanceof Error ? error.message : "The editor did not start.";
   }
+
+  // The edit can change what an update or a removal would do, so nothing read before it is reused.
+  const entries = await options.reload();
+
+  return await browse({ ...options, entries }, { ...outcome.view, notice });
 }
 
 /**
@@ -238,19 +243,30 @@ export function createBrowser(
         return;
       }
 
-      const y = drawDetails(frame, drawHeader(frame, options.title) + 1, focused);
-
       const hints = state.isConfirming
         ? `Remove ${focused.name}? y yes · n no`
         : describeDetailsKeys(focused);
 
-      drawFooter(frame, y + 1, hints, state.notice);
+      // The details stop above the key hints, so a long description never hides them.
+      const { columns, rows } = frame.rect;
+      const notice = state.notice ? wrap(state.notice, columns).length : 0;
+      const bottom = rows - wrap(hints, columns).length - notice - 1;
+      const y = drawDetails(frame, drawHeader(frame, options.title) + 1, focused, bottom);
+
+      drawFooter(frame, Math.min(y, bottom) + 1, hints, state.notice);
     },
   };
 }
 
-function drawDetails(frame: Frame, y: number, entry: BrowseEntry) {
+/** Draws the details from row `y`, leaving out the rows from `bottom` on. Returns the next row. */
+function drawDetails(frame: Frame, y: number, entry: BrowseEntry, bottom: number) {
   const { columns } = frame.rect;
+
+  const put = (row: number, line: string) => {
+    if (row < bottom) {
+      text(frame, 0, row, line);
+    }
+  };
 
   let row = drawLine(frame, y, [
     { value: entry.name, style: Styles.accent },
@@ -261,7 +277,7 @@ function drawDetails(frame: Frame, y: number, entry: BrowseEntry) {
   if (entry.description) {
     for (const line of wrap(entry.description, columns)) {
       row += 1;
-      text(frame, 0, row, line);
+      put(row, line);
     }
 
     row += 1;
@@ -271,14 +287,16 @@ function drawDetails(frame: Frame, y: number, entry: BrowseEntry) {
     const [first = "", ...rest] = wrap(`${label}: ${value}`, columns);
     row += 1;
 
-    drawLine(frame, row, [
-      { value: `${label}:`, style: frame.theme.muted },
-      { value: first.slice(label.length + 1) },
-    ]);
+    if (row < bottom) {
+      drawLine(frame, row, [
+        { value: `${label}:`, style: frame.theme.muted },
+        { value: first.slice(label.length + 1) },
+      ]);
+    }
 
     for (const line of rest) {
       row += 1;
-      text(frame, 0, row, line);
+      put(row, line);
     }
   }
 

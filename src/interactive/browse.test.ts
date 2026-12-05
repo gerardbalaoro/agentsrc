@@ -142,9 +142,30 @@ test("details of an entry with an empty description leave no gap", () => {
   ]);
 });
 
+test("a long description stops above the key hints", () => {
+  const entries = [createEntry("alpha", "word ".repeat(200))];
+  const { app } = open({ query: "", focused: "alpha", isOpen: true }, { entries, rows: 8 });
+
+  expect(app.screen()).toEqual([
+    "agentsrc · Project Skills",
+    "",
+    "alpha",
+    "",
+    "word word word word word word word word word word word word word word word word",
+    "word word word word word word word word word word word word word word word word",
+    "",
+    "e edit · o show in file manager · esc back",
+  ]);
+});
+
 function open(
   view: BrowseView,
-  options: { entries?: BrowseEntry[]; columns?: number; confirmRemoval?: boolean } = {}
+  options: {
+    entries?: BrowseEntry[];
+    columns?: number;
+    rows?: number;
+    confirmRemoval?: boolean;
+  } = {}
 ) {
   const outcomes: BrowseOutcome[] = [];
 
@@ -152,6 +173,7 @@ function open(
     {
       title: "Project Skills",
       entries: options.entries ?? Entries,
+      reload: () => Promise.resolve(options.entries ?? Entries),
       confirmRemoval: options.confirmRemoval ?? true,
     },
     view,
@@ -160,7 +182,11 @@ function open(
     }
   );
 
-  const app = createTestApp({ ...browser, columns: options.columns ?? 80, rows: 24 });
+  const app = createTestApp({
+    ...browser,
+    columns: options.columns ?? 80,
+    rows: options.rows ?? 24,
+  });
 
   return { app, outcomes };
 }

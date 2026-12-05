@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
 import type { Sandbox } from "#test/support/cli.ts";
+import { serveRegistry } from "#test/support/registry.ts";
 import { readFileText, writeFiles } from "#test/support/temp.ts";
 import { driveTerminal } from "#test/support/terminal.ts";
 import type { Answer } from "#test/support/terminal.ts";
@@ -96,6 +97,40 @@ TerminalTest("skills list -i shows a skill's description and can remove it", asy
   expect(left).toBeGreaterThan(result.raw.lastIndexOf(EnterAlternateScreen));
   expect(left).toBeLessThan(result.raw.indexOf("Done!"));
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).not.toContain("beta =");
+});
+
+TerminalTest("an update after editing the manifest uses the edited server", async () => {
+  const registry = serveRegistry({ "demo-mcp": { latest: "1.0.0", versions: ["1.0.0"] } });
+  const env = { npm_config_registry: registry.url };
+  const sandbox = await createSandbox();
+
+  await writeFiles(sandbox.project, {
+    ".agents/agents.toml": `agents = ["claude-code"]
+[mcp.demo]
+package = "npm:demo-mcp"
+env = { MODE = "before" }
+`,
+  });
+
+  await writeFiles(sandbox.home, { "editor.sh": 'sed -i.bak s/before/after/ "$1"\n' });
+  const synced = await sandbox.agents(["sync"], env);
+  expect(synced.code).toBe(0);
+
+  const result = await drive(
+    sandbox,
+    ["mcp", "list", "-i"],
+    [
+      ["Filter:", Enter],
+      ["e edit manifest", "e"],
+      ["u update", "u"],
+    ],
+    { env: { ...env, EDITOR: `sh ${path.join(sandbox.home, "editor.sh")}` } }
+  );
+
+  await registry.stop();
+  expect(result.code, result.output).toBe(0);
+  const config = JSON.parse(await readFileText(sandbox.project, ".mcp.json"));
+  expect(config.mcpServers.demo.env).toEqual({ MODE: "after" });
 });
 
 TerminalTest("a narrow terminal can open details and go back to the list", async () => {
