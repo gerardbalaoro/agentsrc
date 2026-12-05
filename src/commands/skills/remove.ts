@@ -45,8 +45,9 @@ export const RemoveCommand = defineCommand(
         const workspace = await openWorkspace(flags);
 
         const chosen = await chooseNames(workspace, {
-          noun: "skills",
+          title: "Remove Skills",
           verb: "remove",
+          empty: "No skills to remove.",
           entries: await getSkillChoices(workspace),
         });
 

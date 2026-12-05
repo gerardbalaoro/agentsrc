@@ -41,7 +41,7 @@ export const ListCommand = defineCommand(
           return;
         }
 
-        const title = shared.scope.kind === "global" ? "Global MCP servers" : "Project MCP servers";
+        const title = shared.scope.kind === "global" ? "Global MCP Servers" : "Project MCP Servers";
 
         // The panel loads only for browsing, so other commands start without it.
         const { browse } = await import("#interactive/browse.ts");

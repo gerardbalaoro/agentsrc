@@ -44,8 +44,9 @@ export const UpdateCommand = defineCommand(
         const workspace = await openWorkspace(flags);
 
         const chosen = await chooseNames(workspace, {
-          noun: "skills",
+          title: "Update Skills",
           verb: "update",
+          empty: "No skills to update.",
           entries: await getSkillChoices(workspace),
         });
 

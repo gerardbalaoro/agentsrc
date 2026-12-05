@@ -124,7 +124,7 @@ test("a filter that matches nothing says so", () => {
 
   app.type("zz");
   expect(trimBottom(app.screen())).toEqual([
-    "agentsrc · Project skills",
+    "agentsrc · Project Skills",
     "",
     "Filter: zz · 0 matches",
     "",
@@ -142,7 +142,7 @@ function open(
 
   const browser = createBrowser(
     {
-      title: "Project skills",
+      title: "Project Skills",
       entries: options.entries ?? Entries,
       confirmRemoval: options.confirmRemoval ?? true,
     },

@@ -44,7 +44,7 @@ export const ListCommand = defineCommand(
           return;
         }
 
-        const title = shared.scope.kind === "global" ? "Global skills" : "Project skills";
+        const title = shared.scope.kind === "global" ? "Global Skills" : "Project Skills";
 
         // The panel loads only for browsing, so other commands start without it.
         const { browse } = await import("#interactive/browse.ts");

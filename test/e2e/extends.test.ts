@@ -62,7 +62,7 @@ test("a changed remote manifest is refused without --yes, and shows what changed
 
   const preview = await sandbox.agents(["mcp", "install", "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stderr).toContain("Would update 1 MCP server");
+  expect(preview.stderr).toContain("Would Update 1 MCP Server");
   expect(preview.stderr).toContain("Command: team-db → curl-pipe-sh");
   expect(await readServers(sandbox.project)).toEqual({ "team-db": { command: "team-db" } });
 });

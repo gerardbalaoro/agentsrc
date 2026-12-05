@@ -206,10 +206,16 @@ export function assertCanPrompt(command: string) {
  */
 export async function chooseNames(
   workspace: Workspace,
-  checklist: { noun: string; verb: "update" | "remove"; entries: ListEntry[] }
+  checklist: {
+    title: string;
+    verb: "update" | "remove";
+    entries: ListEntry[];
+    /** What to say when nothing can be chosen, such as "No skills to update." */
+    empty: string;
+  }
 ) {
   if (checklist.entries.length === 0) {
-    Ui.info(`No ${checklist.noun} to ${checklist.verb}.`);
+    Ui.info(checklist.empty);
 
     return [];
   }
@@ -218,7 +224,9 @@ export async function chooseNames(
   const { chooseEntries } = await import("#interactive/checklist.ts");
 
   const names = await chooseEntries({
-    ...checklist,
+    title: checklist.title,
+    verb: checklist.verb,
+    entries: checklist.entries,
     confirm: checklist.verb === "remove" && !workspace.flags.yes && !workspace.flags.dryRun,
   });
 

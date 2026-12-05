@@ -167,7 +167,7 @@ test("an update reports the harness link it repairs, and not the links it only r
   await rm(path.join(sandbox.project, ".claude/skills/alpha"), { recursive: true });
   const repaired = await sandbox.agents(["skills", "update", "alpha"]);
   expect(repaired.code).toBe(0);
-  expect(repaired.stderr).toMatch(/Relinked 1 skill[^]*Agents: Claude Code +│/u);
+  expect(repaired.stderr).toMatch(/Relinked 1 Skill[^]*Agents: Claude Code +│/u);
   expect(await readFileText(sandbox.project, ".claude/skills/alpha/SKILL.md")).toBe(Alpha);
 });
 

@@ -13,8 +13,8 @@ import {
 import type { ListEntry, PanelApp } from "#interactive/panel.ts";
 
 export interface ChecklistOptions {
-  /** What the list holds, such as "skills". */
-  noun: string;
+  /** The screen's title, such as "Update Skills". */
+  title: string;
   verb: "update" | "remove";
   entries: ListEntry[];
   /** Asks before acting. `--yes` and `--dry-run` turn it off. */
@@ -130,7 +130,7 @@ export function createChecklist(
       const count = state.checked.size;
 
       drawListScreen(frame, {
-        title: `${verb} ${options.noun}${count === 0 ? "" : ` · ${count} checked`}`,
+        title: `${options.title}${count === 0 ? "" : ` · ${count} checked`}`,
         query: state.query,
         entries: getVisible(),
         cursor: state.cursor,

@@ -87,7 +87,7 @@ const ResetCommand = defineCommand(
         }
 
         Ui.box(
-          "Claimed 1 reset",
+          "Claimed 1 Reset",
           [
             `${Ui.style("green", "✓", true, process.stderr)} ${credit ? creditLabel(credit) : "Reset"}`,
             field("Agent", agent.name),

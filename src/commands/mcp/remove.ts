@@ -48,8 +48,9 @@ export const RemoveCommand = defineCommand(
         const workspace = await openWorkspace(flags);
 
         const chosen = await chooseNames(workspace, {
-          noun: "MCP servers",
+          title: "Remove MCP Servers",
           verb: "remove",
+          empty: "No MCP servers to remove.",
           entries: getServerChoices(workspace, "remove"),
         });
 

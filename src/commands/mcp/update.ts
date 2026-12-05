@@ -44,8 +44,9 @@ export const UpdateCommand = defineCommand(
         const workspace = await openWorkspace(flags);
 
         const chosen = await chooseNames(workspace, {
-          noun: "MCP servers from a package",
+          title: "Update MCP Servers",
           verb: "update",
+          empty: "No MCP servers from a package to update.",
           entries: getServerChoices(workspace, "update"),
         });
 

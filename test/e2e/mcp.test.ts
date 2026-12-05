@@ -131,7 +131,7 @@ test("a second install changes nothing, and keeps the pinned version when a newe
   const updated = await sandbox.agents(["mcp", "update"], { npm_config_registry: moving.url });
   await moving.stop();
   expect(updated.stderr).toMatch(
-    /Updated 1 MCP server[^]*✓ context7 +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│\n│ {4}Version: 1\.2\.0 → 1\.9\.0 +│/u
+    /Updated 1 MCP Server[^]*✓ context7 +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│\n│ {4}Version: 1\.2\.0 → 1\.9\.0 +│/u
   );
   expect(updated.code).toBe(0);
   expect(await readFileText(sandbox.project, ".mcp.json")).toContain("@upstash/context7-mcp@1.9.0");
@@ -299,7 +299,7 @@ test("--dry-run prints the plan and writes nothing", async () => {
   const result = await sandbox.agents(["mcp", "install", "--dry-run"], env);
 
   await expect(result.code).toBe(0);
-  expect(result.stderr).toContain("Would add 3 MCP servers");
+  expect(result.stderr).toContain("Would Add 3 MCP Servers");
   expect(result.stderr).toMatch(/│ {2}linear +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│/u);
   await expect(readFileText(sandbox.project, ".mcp.json")).rejects.toThrow("ENOENT");
   await expect(readFileText(sandbox.project, ".agents/agents.lock")).rejects.toThrow("ENOENT");
@@ -566,12 +566,12 @@ test("dropping the last harness still removes its servers, and dry and frozen ru
   const frozen = await sandbox.agents(["mcp", "install", "--frozen-lockfile"], env);
   expect(frozen.code).toBe(1);
   expect(frozen.stderr).toMatch(
-    /Would remove 1 MCP server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u
+    /Would Remove 1 MCP Server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u
   );
 
   const dry = await sandbox.agents(["mcp", "install", "--dry-run"], env);
   expect(dry.code).toBe(0);
-  expect(dry.stderr).toMatch(/Would remove 1 MCP server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u);
+  expect(dry.stderr).toMatch(/Would Remove 1 MCP Server[^]*│ {2}team +│\n│ {4}Agents: Codex +│/u);
   expect(await readFileText(sandbox.project, ".codex/config.toml")).toContain("team");
 
   const installed = await sandbox.agents(["mcp", "install"], env);

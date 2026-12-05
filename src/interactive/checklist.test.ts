@@ -17,7 +17,7 @@ test("Space checks entries across filters, and Enter returns them in list order"
   app.press("down");
   app.press("down");
   app.press("space");
-  expect(app.screen()).toContain("agentsrc · Update skills · 1 checked");
+  expect(app.screen()).toContain("agentsrc · Update Skills · 1 checked");
   app.type("notes");
   expect(app.screen()).toContain("› [ ] alpha");
   app.press("tab");
@@ -71,9 +71,12 @@ test("a narrow screen keeps every row within its width", () => {
 function open(options: Pick<ChecklistOptions, "verb" | "confirm">, columns = 80) {
   const results: string[][] = [];
 
-  const checklist = createChecklist({ noun: "skills", entries: Entries, ...options }, (names) => {
-    results.push(names);
-  });
+  const checklist = createChecklist(
+    { title: "Update Skills", entries: Entries, ...options },
+    (names) => {
+      results.push(names);
+    }
+  );
 
   return { app: createTestApp({ ...checklist, columns, rows: 24 }), results };
 }
