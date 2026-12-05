@@ -121,10 +121,10 @@ export function createBrowser(
 
   const getVisible = () => filterEntries(options.entries, state.query);
 
-  state.cursor = Math.max(
-    0,
-    getVisible().findIndex((entry) => entry.name === view.focused)
-  );
+  const index = getVisible().findIndex((entry) => entry.name === view.focused);
+  state.cursor = Math.max(0, index);
+  // After an edit renames or removes the entry, the list shows instead of another entry's details.
+  state.isOpen = view.isOpen && index !== -1;
 
   const getFocused = () => {
     const visible = getVisible();

@@ -39,6 +39,13 @@ test("Escape goes back from details, clears the filter, then quits", () => {
   expect(outcomes).toEqual([{ kind: "quit" }]);
 });
 
+test("details of an entry that an edit removed show the list instead", () => {
+  const { app } = open({ query: "", focused: "gone", isOpen: true });
+
+  expect(app.screen()).toContain("› alpha");
+  expect(app.screen().join("\n")).not.toContain("esc back");
+});
+
 test("the editor action ends the panel and keeps where the user was", () => {
   const { app, outcomes } = open({ query: "", focused: "beta", isOpen: true });
 
