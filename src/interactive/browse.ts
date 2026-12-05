@@ -73,7 +73,9 @@ export async function browse(
   options: BrowseOptions,
   view: BrowseView = StartView
 ): Promise<BrowseChoice | undefined> {
-  const outcome = await runPanel<BrowseOutcome>((done) => createBrowser(options, view, done));
+  const outcome = await runPanel<BrowseOutcome>((done) => createBrowser(options, view, done), {
+    kind: "quit",
+  });
 
   if (outcome.kind === "quit") {
     return;
@@ -205,12 +207,6 @@ export function createBrowser(
     keys: (key, frame) => {
       state.notice = undefined;
 
-      if (key.ctrl && key.base === "c") {
-        finish({ kind: "quit" });
-
-        return true;
-      }
-
       const focused = getFocused();
 
       if (state.isOpen && focused && state.isConfirming) {
@@ -261,7 +257,8 @@ function drawDetails(frame: Frame, y: number, entry: BrowseEntry) {
     { value: entry.status === undefined ? "" : ` ${entry.status}`, style: Styles.status },
   ]);
 
-  if (entry.description !== undefined) {
+  // `wrap` gives one empty line for empty text, which would leave a gap.
+  if (entry.description) {
     for (const line of wrap(entry.description, columns)) {
       row += 1;
       text(frame, 0, row, line);

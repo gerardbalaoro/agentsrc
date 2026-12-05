@@ -26,7 +26,7 @@ export interface ChecklistOptions {
  * list order, or none when the user cancels.
  */
 export async function chooseEntries(options: ChecklistOptions) {
-  return await runPanel<string[]>((done) => createChecklist(options, done));
+  return await runPanel<string[]>((done) => createChecklist(options, done), []);
 }
 
 /**
@@ -107,12 +107,6 @@ export function createChecklist(
 
   return {
     keys: (key, frame) => {
-      if (key.ctrl && key.base === "c") {
-        finish([]);
-
-        return true;
-      }
-
       if (confirming === undefined) {
         handleKey(key, getListRows(frame, getHints(), undefined));
       } else if (getLetter(key) === "y") {

@@ -26,18 +26,40 @@ export const Styles = {
   notice: { fg: 3 },
 } as const satisfies Record<string, StyleInput>;
 
-/** Runs a panel on the alternate screen until it calls `done`, then gives the terminal back. */
-export async function runPanel<Outcome>(create: (done: (outcome: Outcome) => void) => PanelApp) {
+/**
+ * Runs a panel on the alternate screen until it calls `done`, then gives the terminal back.
+ * Ctrl+C ends it with `cancelled`.
+ */
+export async function runPanel<Outcome>(
+  create: (done: (outcome: Outcome) => void) => PanelApp,
+  cancelled: Outcome
+) {
   const { promise, resolve } = Promise.withResolvers<Outcome>();
 
-  const app = runApp(
-    create((outcome) => {
-      app.stop();
-      resolve(outcome);
-    })
-  );
+  const app = runApp(handleInterrupt(create(resolve), () => resolve(cancelled)));
+  const outcome = await promise;
+  app.stop();
 
-  return await promise;
+  return outcome;
+}
+
+/**
+ * Calls `onInterrupt` for Ctrl+C before the panel sees it. Without this, `tui` exits the process
+ * with code 130 and the command can't print its own result.
+ */
+export function handleInterrupt(app: PanelApp, onInterrupt: () => void): PanelApp {
+  return {
+    view: app.view,
+    keys: (key, frame) => {
+      if (key.ctrl && key.base === "c") {
+        onInterrupt();
+
+        return true;
+      }
+
+      return app.keys?.(key, frame) ?? false;
+    },
+  };
 }
 
 /** The entries whose name or description contains the filter, ignoring case. */

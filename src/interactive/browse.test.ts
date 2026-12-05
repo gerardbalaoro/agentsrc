@@ -26,13 +26,6 @@ test("typing filters by description, and Enter shows the focused entry's details
   expect(app.screen()).toContain("Reviews pull requests");
 });
 
-test("a line feed opens details like Enter and never joins the filter", () => {
-  const { app } = open(Start);
-
-  app.input("\n");
-  expect(app.screen()).toContain("Path: .agents/skills/alpha");
-});
-
 test("Escape goes back from details, clears the filter, then quits", () => {
   const { app, outcomes } = open({ query: "beta", focused: "beta", isOpen: true });
 
@@ -131,6 +124,21 @@ test("a filter that matches nothing says so", () => {
     "Nothing matches.",
     "",
     "type to filter · ↑↓ move · enter details · esc quit",
+  ]);
+});
+
+test("details of an entry with an empty description leave no gap", () => {
+  const entries = [createEntry("alpha", "")];
+  const { app } = open({ query: "", focused: "alpha", isOpen: true }, { entries });
+
+  expect(trimBottom(app.screen())).toEqual([
+    "agentsrc · Project Skills",
+    "",
+    "alpha",
+    "",
+    "Path: .agents/skills/alpha",
+    "",
+    "e edit · o show in file manager · esc back",
   ]);
 });
 

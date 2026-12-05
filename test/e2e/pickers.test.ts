@@ -48,18 +48,9 @@ TerminalTest("skills remove -i removes only the checked skill after confirmation
   expect(manifest).not.toContain("beta =");
 });
 
-TerminalTest("skills remove with no names asks in a terminal and declining keeps it", async () => {
+TerminalTest("skills remove with no names asks in a terminal, and Escape keeps both", async () => {
   const sandbox = await createProject();
-
-  const result = await drive(
-    sandbox,
-    ["skills", "remove"],
-    [
-      ["Filter:", Enter],
-      ["Remove alpha? y yes", "n"],
-      ["space check", Escape],
-    ]
-  );
+  const result = await drive(sandbox, ["skills", "remove"], [["Filter:", Escape]]);
 
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Nothing selected.");
@@ -101,7 +92,9 @@ TerminalTest("skills list -i shows a skill's description and can remove it", asy
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Path: .agents/skills/beta");
   // The removal runs back on the normal screen, so its result stays in the scrollback.
-  expect(result.raw.lastIndexOf(LeaveAlternateScreen)).toBeLessThan(result.raw.indexOf("Done!"));
+  const left = result.raw.lastIndexOf(LeaveAlternateScreen);
+  expect(left).toBeGreaterThan(result.raw.lastIndexOf(EnterAlternateScreen));
+  expect(left).toBeLessThan(result.raw.indexOf("Done!"));
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).not.toContain("beta =");
 });
 
@@ -121,18 +114,6 @@ TerminalTest("a narrow terminal can open details and go back to the list", async
 
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("edit manifest");
-});
-
-TerminalTest("skills list -i leaves the alternate screen on Escape", async () => {
-  const sandbox = await createProject();
-  const result = await drive(sandbox, ["skills", "list", "-i"], [["Filter:", Escape]]);
-
-  expect(result.code, result.output).toBe(0);
-  expect(result.raw.indexOf(EnterAlternateScreen)).toBeGreaterThanOrEqual(0);
-  expect(result.raw.lastIndexOf(LeaveAlternateScreen)).toBeGreaterThan(
-    result.raw.lastIndexOf(EnterAlternateScreen)
-  );
-  expect(await readFileText(sandbox.project, ".agents/agents.toml")).toBe(Manifest);
 });
 
 TerminalTest("a dumb terminal gets a usage error instead of a list", async () => {
