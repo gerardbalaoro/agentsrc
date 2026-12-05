@@ -137,8 +137,15 @@ arc skills remove -i
 
 - `update -i` and `remove -i`: press Tab to check skills, then Enter. Removal asks for confirmation;
   `--yes` skips it. `arc skills remove` with no names shows the same list in a terminal.
-- `list -i`: pick a skill to see its description, source, agents, and path. Then open it in your
-  editor (`$VISUAL` or `$EDITOR`), show it in your file manager, update it, or remove it.
+- `list -i`: type to filter, move with the arrow keys, and press Enter to see a skill's description,
+  source, agents, and path. Escape goes back, and quits from the list.
+
+| Key in details | Action                                                   |
+| -------------- | -------------------------------------------------------- |
+| `e`            | Open `SKILL.md` in your editor (`$VISUAL` or `$EDITOR`). |
+| `o`            | Show the skill's folder in your file manager.            |
+| `u`            | Update the skill.                                        |
+| `d`            | Remove the skill. agentsrc asks for confirmation first.  |
 
 `list -i` uses the whole terminal screen and restores it when you exit, so browsing leaves nothing
 in your scrollback. These options need an interactive terminal. Scripts should pass names.

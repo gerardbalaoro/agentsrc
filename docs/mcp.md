@@ -168,8 +168,9 @@ arc mcp remove -i
 - `update -i` offers only servers from a package, because only they have versions.
 - `remove -i` asks for confirmation; `--yes` skips it. `arc mcp remove` with no names shows the same
   list in a terminal.
-- `list -i`: pick a server to see its source, agents, and problems. Then open the manifest that
-  declares it in your editor, update it, or remove it.
+- `list -i`: type to filter by name or source, and press Enter to see a server's agents and
+  problems. In details, press `e` to open the manifest that declares it in your editor, `u` to
+  update it, or `d` to remove it. Escape goes back, and quits from the list.
 
 `list -i` uses the whole terminal screen and restores it when you exit, so browsing leaves nothing
 in your scrollback. These options need an interactive terminal. Scripts should pass names.

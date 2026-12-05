@@ -3,11 +3,9 @@ import { styleText, stripVTControlCharacters } from "node:util";
 import type { InspectColor } from "node:util";
 
 import {
-  autocomplete,
   autocompleteMultiselect,
   isCancel,
   multiselect,
-  note,
   select,
   spinner,
   text,
@@ -59,12 +57,6 @@ interface Ledger {
   inventory: Map<"skill" | "mcp", Set<string>>;
   noChanges?: string;
 }
-
-const EnterAlternateScreen = "\u001B[?1049h";
-const LeaveAlternateScreen = "\u001B[?1049l";
-
-/** Erases the screen and moves the cursor to its top left corner. */
-const ClearScreen = "\u001B[2J\u001B[H";
 
 const Changes = new AsyncLocalStorage<Ledger>();
 const Output = new AsyncLocalStorage<(message: UiMessage) => void>();
@@ -408,47 +400,6 @@ export const Ui = {
     return isCancel(value) ? [] : value;
   },
 
-  /** Asks for one entry from a searchable list. Returns null when cancelled. */
-  async find(message: string, options: PickOption[], initial?: string) {
-    const value = await inFrame(
-      async () =>
-        await autocomplete({
-          message,
-          options: options.map(fitHint),
-          filter: createFilter(options),
-          initialValue: initial,
-          output: process.stderr,
-        })
-    );
-
-    return isCancel(value) ? null : value;
-  },
-
-  /**
-   * Runs `run` on the terminal's alternate screen, as `less` and `vim` do, so its prompts leave
-   * nothing in the scrollback. `clear` starts a fresh screen under the `agentsrc` header and
-   * `title`; it also returns to the alternate screen after a terminal editor has left it. The normal screen comes back when `run` ends,
-   * and when the process exits during it.
-   */
-  async onAlternateScreen<Result>(title: string, run: (clear: () => void) => Promise<Result>) {
-    process.once("exit", leaveAlternateScreen);
-
-    try {
-      return await run(() => {
-        // The prompt that follows draws the bar under the header.
-        process.stderr.write(`${EnterAlternateScreen}${ClearScreen}${describeHeader(title)}\n`);
-      });
-    } finally {
-      process.off("exit", leaveAlternateScreen);
-      leaveAlternateScreen();
-    }
-  },
-
-  /** A titled box of text between prompts, such as the details of one entry. */
-  note(title: string, lines: string[]) {
-    note(lines.join("\n"), title, { output: process.stderr });
-  },
-
   async text(options: Pick<TextOptions, "message" | "placeholder" | "signal" | "validate">) {
     const value = await inFrame(async () => await text({ ...options, output: process.stderr }));
 
@@ -582,10 +533,6 @@ export const Ui = {
   },
 };
 
-function leaveAlternateScreen() {
-  process.stderr.write(LeaveAlternateScreen);
-}
-
 /** Matches search text against an option's label and its full hint, not the shortened one. */
 function createFilter(options: PickOption[]) {
   const hints = new Map(options.map((option) => [option.value, option.hint ?? ""]));
@@ -649,14 +596,7 @@ function openFrame(ledger: Ledger) {
   }
 
   ledger.isOpen = true;
-  write([describeHeader(), paint("gray", "│")]);
-}
-
-/** The first line of a frame: `┌  agentsrc`, then what the screen shows, such as "Project skills". */
-function describeHeader(title?: string) {
-  const badge = `${paint("gray", "┌")}  ${paint(["bgCyan", "black"], " agentsrc ")}`;
-
-  return title === undefined ? badge : `${badge}  ${paint("dim", title)}`;
+  write([`${paint("gray", "┌")}  ${paint(["bgCyan", "black"], " agentsrc ")}`, paint("gray", "│")]);
 }
 
 /**

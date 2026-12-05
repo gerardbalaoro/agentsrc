@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 
-import { describeDetails } from "#browse.ts";
-import type { BrowseEntry } from "#browse.ts";
+import type { BrowseEntry } from "#browse.tsx";
 import { describeServerRow, getListedRows } from "#mcp/index.ts";
 import type { PickOption } from "#ui.ts";
 import type { Workspace } from "#workspace.ts";
 
-/** The entries of `mcp list -i`. "Open in editor" opens the manifest that declares the server. */
+/** The entries of `mcp list -i`. The editor action opens the manifest that declares the server. */
 export async function getServerEntries(
   shared: Workspace,
   local: Workspace | undefined
@@ -15,17 +14,18 @@ export async function getServerEntries(
 
   return rows.map(({ row, isLocal }) => {
     const item = describeServerRow(row, isLocal, shared);
-    const status: [string, string][] = item.status ? [["Status", item.status.text]] : [];
     const layer = isLocal ? local : shared;
     const owner = row.status === "untracked" ? undefined : layer;
     const manifest = row.declaredIn !== undefined && existsSync(row.declaredIn);
 
     return {
       name: row.name,
-      hint: [item.status?.text, row.source].filter(Boolean).join(" · ") || undefined,
-      details: describeDetails([...status, ["Source", item.location], ...item.fields]),
+      status: item.status?.text,
+      // A server has no description; its source tells servers apart and can be searched.
+      description: item.location,
+      fields: item.fields,
       file: manifest ? row.declaredIn : undefined,
-      fileLabel: "Open its manifest in editor",
+      fileLabel: "edit manifest",
       folder: undefined,
       workspace: owner,
       canUpdate: owner !== undefined && isPackageServer(owner, row.name),

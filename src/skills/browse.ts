@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { describeDetails } from "#browse.ts";
-import type { BrowseEntry } from "#browse.ts";
+import type { BrowseEntry } from "#browse.tsx";
 import { skillsDir } from "#scope.ts";
 import { parseFrontmatter, sanitizeMetadata } from "#skills/discover.ts";
 import { describeSkillRow, getListedRows, getSkillRows } from "#skills/index.ts";
@@ -25,14 +24,14 @@ export async function getSkillEntries(
       const isInstalled = existsSync(file);
       const description = await readDescription(file);
       const item = describeSkillRow(row, shared, true);
-      const status: [string, string][] = item.status ? [["Status", item.status.text]] : [];
 
       return {
         name: row.name,
-        hint: describeHint(row, description),
-        details: describeDetails([...status, ...item.fields, ["Path", item.location]], description),
+        status: item.status?.text,
+        description,
+        fields: [...item.fields, ["Path", item.location]] satisfies [string, string][],
         file: isInstalled ? file : undefined,
-        fileLabel: "Open in editor",
+        fileLabel: "edit",
         folder: isInstalled ? dir : undefined,
         workspace: getOwner(row, shared, local),
         canUpdate: true,

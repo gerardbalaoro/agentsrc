@@ -1,6 +1,5 @@
 import { defineCommand } from "@crustjs/core";
 
-import { browse } from "#browse.ts";
 import {
   assertCanPrompt,
   CommonFlagDefs,
@@ -46,7 +45,9 @@ export const ListCommand = defineCommand(
         }
 
         const title = shared.scope.kind === "global" ? "Global skills" : "Project skills";
-        const choice = await browse(title, "Which skill do you want to see?", entries);
+        // Ink loads only for browsing, so other commands start without it.
+        const { browse } = await import("#browse.tsx");
+        const choice = await browse(title, entries);
 
         if (choice === undefined) {
           return;
