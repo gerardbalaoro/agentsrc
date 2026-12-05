@@ -5,6 +5,8 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  TURBO_CACHE: ${{ github.event_name == 'workflow_dispatch' && 'local:' || 'local:rw' }}
 jobs:
   reuse:
     name: Restore artifacts
@@ -56,12 +58,23 @@ jobs:
       - uses: jdx/mise-action@v5.2.8
         with:
           install_args: --locked bun
+      - name: Record the CI toolchain
+        run: |
+          toolchain="$(bun --revision):$(node --version):$(git --version):${ImageVersion-}"
+          echo "CI_TOOLCHAIN=$(printf '%s' "$toolchain" | git hash-object --stdin)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN }}-
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
-      - run: bun test --timeout 15000
-      - run: bun run build
+      - run: bun run turbo run test -- --timeout 15000
+      - run: bun run turbo run build
       - run: npm pack --ignore-scripts
       - name: Record the tested merge commit
         if: github.event_name == 'pull_request'
@@ -115,17 +128,28 @@ jobs:
       - uses: jdx/mise-action@v5.2.8
         with:
           install_args: --locked bun
-      - run: bun --revision
+      - name: Record the CI toolchain
+        run: |
+          toolchain="$(bun --revision):$(node --version):$(git --version):${ImageVersion-}"
+          echo "CI_TOOLCHAIN=$(printf '%s' "$toolchain" | git hash-object --stdin)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        with:
+          path: .turbo/cache
+          key: turbo-native-${{ matrix.platform }}-${{ env.CI_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: turbo-native-${{ matrix.platform }}-${{ env.CI_TOOLCHAIN }}-
       - run: bun install --frozen-lockfile
-      - run: bun run compile ${{ matrix.platform }}
+      - run: bun run turbo run compile -- ${{ matrix.platform }}
       - name: Extract the executable from the release archive
         run: |
           version=$(node -p "require('./package.json').version")
           tar -xzf "release/agentsrc-v${version}-${{ matrix.platform }}.tar.gz" -C release
       - name: Test the release executable
-        run: bun test test/e2e --timeout 30000
+        run: bun run turbo run test -- test/e2e --timeout 30000
         env:
           ARC_TEST_EXECUTABLE: release/arc${{ matrix.extension }}
+          ARC_TEST_ARCHIVE_SHA256: ${{ hashFiles('release/*.tar.gz') }}
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: binary-${{ matrix.platform }}
