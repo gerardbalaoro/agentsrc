@@ -9,7 +9,7 @@ describe("getSkillChoices", () => {
     const root = await createTempDir();
 
     await writeFiles(root, {
-      ".agents/agents.toml": '[skills]\nbeta = "../vendor/beta"\n',
+      ".agents/agents.toml": 'agents = ["claude-code"]\n[skills]\nbeta = "../vendor/beta"\n',
       ".agents/skills/beta/SKILL.md": "---\nname: beta\ndescription: [oops\n---\nBeta\n",
     });
 
