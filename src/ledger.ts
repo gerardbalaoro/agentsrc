@@ -127,7 +127,7 @@ export function describeInherited(changes: Change[]): ChangeBox {
   };
 }
 
-/** One line per change, for the full-screen interface, which draws no boxes. */
+/** One line per change, for output that draws no boxes. */
 export function describeChangeLine(change: Change) {
   const [, past] = getVerb(change.kind, change.action);
   const agents = change.harnesses?.length ? ` (${describeHarnesses(change.harnesses)})` : "";

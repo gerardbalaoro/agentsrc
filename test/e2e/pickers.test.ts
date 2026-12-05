@@ -1,10 +1,11 @@
 import { beforeAll, expect, test } from "bun:test";
 import path from "node:path";
-import { stripVTControlCharacters } from "node:util";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
 import type { Sandbox } from "#test/support/cli.ts";
 import { readFileText, writeFiles } from "#test/support/temp.ts";
+import { driveTerminal } from "#test/support/terminal.ts";
+import type { Answer } from "#test/support/terminal.ts";
 
 beforeAll(buildCli);
 
@@ -27,17 +28,17 @@ const Manifest = [
   "",
 ].join("\n");
 
-TerminalTest("skills remove -i removes only the chosen skill after confirmation", async () => {
+TerminalTest("skills remove -i removes only the checked skill after confirmation", async () => {
   const sandbox = await createProject();
 
   const result = await drive(
     sandbox,
     ["skills", "remove", "-i"],
     [
-      ["Which skills", "beta"],
-      ["Test beta", "\t"],
-      ["◼", Enter],
-      ["Remove beta?", "y"],
+      ["Filter:", "beta"],
+      ["1 match", " "],
+      ["1 checked", Enter],
+      ["Remove beta? y yes", "y"],
     ]
   );
 
@@ -54,29 +55,26 @@ TerminalTest("skills remove with no names asks in a terminal and declining keeps
     sandbox,
     ["skills", "remove"],
     [
-      ["Which skills", "alpha"],
-      ["Test alpha", "\t"],
-      ["◼", Enter],
-      ["Remove alpha?", "n"],
+      ["Filter:", Enter],
+      ["Remove alpha? y yes", "n"],
+      ["space check", Escape],
     ]
   );
 
   expect(result.code, result.output).toBe(0);
-  expect(result.output).toContain("Nothing removed.");
-  expect(await readFileText(sandbox.project, ".agents/agents.toml")).toContain("alpha =");
+  expect(result.output).toContain("Nothing selected.");
+  expect(await readFileText(sandbox.project, ".agents/agents.toml")).toBe(Manifest);
 });
 
-TerminalTest("mcp remove -i removes the chosen server", async () => {
+TerminalTest("--yes removes the chosen server without asking", async () => {
   const sandbox = await createProject();
 
   const result = await drive(
     sandbox,
-    ["mcp", "remove", "-i"],
+    ["mcp", "remove", "-i", "--yes"],
     [
-      ["Which MCP servers", "docs"],
-      ["docs", "\t"],
-      ["◼", Enter],
-      ["Remove docs?", "y"],
+      ["Filter:", "docs"],
+      ["1 match", Enter],
     ]
   );
 
@@ -96,15 +94,14 @@ TerminalTest("skills list -i shows a skill's description and can remove it", asy
       ["Filter:", "beta"],
       ["1 match", Enter],
       ["d remove", "d"],
-      ["Remove beta?", "y"],
+      ["Remove beta? y yes", "y"],
     ]
   );
 
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("Path: .agents/skills/beta");
   // The removal runs back on the normal screen, so its result stays in the scrollback.
-  const confirm = result.raw.indexOf("Remove beta?");
-  expect(result.raw.lastIndexOf(LeaveAlternateScreen)).toBeLessThan(confirm);
+  expect(result.raw.lastIndexOf(LeaveAlternateScreen)).toBeLessThan(result.raw.indexOf("Done!"));
   expect(await readFileText(sandbox.project, ".agents/agents.toml")).not.toContain("beta =");
 });
 
@@ -119,7 +116,7 @@ TerminalTest("a narrow terminal can open details and go back to the list", async
       ["esc back", Escape],
       ["Filter:", Escape],
     ],
-    { cols: 30 }
+    { columns: 30 }
   );
 
   expect(result.code, result.output).toBe(0);
@@ -177,44 +174,25 @@ async function createProject() {
   return sandbox;
 }
 
-/** Runs the CLI in a terminal. Each answer is typed once its prompt text appears. */
+/** Runs the built CLI, or the compiled one when requested, in a terminal. */
 async function drive(
   sandbox: Sandbox,
   args: string[],
-  answers: readonly (readonly [string, string])[],
-  options: { env?: Record<string, string>; cols?: number } = {}
+  answers: readonly Answer[],
+  options: { env?: Record<string, string>; columns?: number } = {}
 ) {
   const executable = process.env.ARC_TEST_EXECUTABLE;
   const command = executable ? [path.resolve(executable)] : ["node", Entry];
-  const decoder = new TextDecoder();
-  const pending = [...answers];
-  let output = "";
-  let offset = 0;
 
-  const child = Bun.spawn([...command, ...args], {
+  const result = await driveTerminal({
+    command: [...command, ...args],
     cwd: sandbox.project,
     env: { HOME: sandbox.home, PATH: process.env.PATH, TERM: "xterm", ...options.env },
-    terminal: {
-      cols: options.cols ?? 100,
-      rows: 30,
-      data(terminal, bytes) {
-        output += decoder.decode(bytes, { stream: true });
-        const [next] = pending;
-
-        if (next && stripVTControlCharacters(output.slice(offset)).includes(next[0])) {
-          offset = output.length;
-          pending.shift();
-          terminal.write(next[1]);
-        }
-      },
-    },
-    timeout: 10_000,
-    killSignal: "SIGKILL",
+    answers,
+    columns: options.columns,
   });
 
-  const code = await child.exited;
-  child.terminal?.close();
-  expect(pending, stripVTControlCharacters(output)).toHaveLength(0);
+  expect(result.pending, result.output).toHaveLength(0);
 
-  return { code, output: stripVTControlCharacters(output), raw: output };
+  return result;
 }

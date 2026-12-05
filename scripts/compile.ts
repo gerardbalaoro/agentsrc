@@ -107,8 +107,8 @@ try {
   await Promise.all(aliases.map((name) => link(executable, path.join(staging, name))));
 
   await copyFile(
-    path.join(root, "src/interactive/termcn/LICENSE"),
-    path.join(staging, "termcn-LICENSE.txt")
+    path.join(root, "node_modules/tui/LICENSE"),
+    path.join(staging, "tui-LICENSE.txt")
   );
 
   const name = `agentsrc-v${packageJson.version}-${platform}.tar.gz`;
@@ -116,7 +116,7 @@ try {
   // GNU tar treats the colon in an absolute Windows archive path as a remote host separator.
   await run(
     "tar",
-    ["-czf", name, "-C", staging, `arc${extension}`, ...aliases, "termcn-LICENSE.txt"],
+    ["-czf", name, "-C", staging, `arc${extension}`, ...aliases, "tui-LICENSE.txt"],
     { cwd: output }
   );
 

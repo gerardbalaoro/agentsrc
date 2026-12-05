@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 
 import { createTestApp } from "tui";
 
-import { createBrowser } from "#browse.ts";
-import type { BrowseEntry, BrowseOutcome, BrowseView } from "#browse.ts";
+import { createBrowser } from "#interactive/browse.ts";
+import type { BrowseEntry, BrowseOutcome, BrowseView } from "#interactive/browse.ts";
+import { createTempDir } from "#test/support/temp.ts";
+import { loadWorkspace } from "#workspace.ts";
 
 const Entries: BrowseEntry[] = [
   createEntry("alpha", "Formats release notes"),
@@ -57,6 +59,38 @@ test("the editor action ends the panel and keeps where the user was", () => {
   ]);
 });
 
+test("a removal waits for y, and n keeps the entry", async () => {
+  const workspace = await createWorkspace();
+  const entries = [{ ...createEntry("beta", "Reviews pull requests"), workspace }];
+  const { app, outcomes } = open({ query: "", focused: "beta", isOpen: true }, { entries });
+
+  app.press("d");
+  expect(app.screen()).toContain("Remove beta? y yes · n no");
+  app.press("n");
+  expect(app.screen().join("\n")).toContain("d remove");
+  expect(outcomes).toEqual([]);
+  app.press("d");
+  app.press("y");
+  expect(outcomes).toEqual([
+    { kind: "change", choice: { action: "remove", name: "beta", workspace } },
+  ]);
+});
+
+test("without confirmation, d removes at once", async () => {
+  const workspace = await createWorkspace();
+  const entries = [{ ...createEntry("beta", "Reviews pull requests"), workspace }];
+
+  const { app, outcomes } = open(
+    { query: "", focused: "beta", isOpen: true },
+    { entries, confirmRemoval: false }
+  );
+
+  app.press("d");
+  expect(outcomes).toEqual([
+    { kind: "change", choice: { action: "remove", name: "beta", workspace } },
+  ]);
+});
+
 test("an untracked entry offers no update or removal", () => {
   const { app, outcomes } = open({ query: "", focused: "alpha", isOpen: true });
 
@@ -100,16 +134,25 @@ test("a filter that matches nothing says so", () => {
   ]);
 });
 
-function open(view: BrowseView, options: { entries?: BrowseEntry[]; columns?: number } = {}) {
+function open(
+  view: BrowseView,
+  options: { entries?: BrowseEntry[]; columns?: number; confirmRemoval?: boolean } = {}
+) {
   const outcomes: BrowseOutcome[] = [];
 
-  const app = createTestApp({
-    ...createBrowser("Project skills", options.entries ?? Entries, view, (outcome) => {
+  const browser = createBrowser(
+    {
+      title: "Project skills",
+      entries: options.entries ?? Entries,
+      confirmRemoval: options.confirmRemoval ?? true,
+    },
+    view,
+    (outcome) => {
       outcomes.push(outcome);
-    }),
-    columns: options.columns ?? 80,
-    rows: 24,
-  });
+    }
+  );
+
+  const app = createTestApp({ ...browser, columns: options.columns ?? 80, rows: 24 });
 
   return { app, outcomes };
 }
@@ -126,6 +169,13 @@ function createEntry(name: string, description: string): BrowseEntry {
     workspace: undefined,
     canUpdate: true,
   };
+}
+
+/** An empty project, for an entry that a manifest declares. */
+async function createWorkspace() {
+  const flags = { dryRun: false, frozen: false, global: false, local: false, yes: true };
+
+  return await loadWorkspace({ ...flags, agents: undefined }, await createTempDir());
 }
 
 function trimBottom(lines: string[]) {

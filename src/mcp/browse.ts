@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 
-import type { BrowseEntry } from "#browse.ts";
+import type { BrowseEntry } from "#interactive/browse.ts";
+import type { ListEntry } from "#interactive/panel.ts";
 import { describeServerRow, getListedRows } from "#mcp/index.ts";
-import type { PickOption } from "#ui.ts";
 import type { Workspace } from "#workspace.ts";
 
 /** The entries of `mcp list -i`. The editor action opens the manifest that declares the server. */
@@ -37,15 +37,15 @@ export async function getServerEntries(
  * The servers that `update -i` and `remove -i` offer: the ones the workspace's manifests declare.
  * Only a server from a package has versions to update.
  */
-export function getServerOptions(workspace: Workspace, action: "update" | "remove"): PickOption[] {
+export function getServerChoices(workspace: Workspace, action: "update" | "remove"): ListEntry[] {
   return Object.entries(workspace.manifest.mcp)
     .filter(([name]) => action === "remove" || isPackageServer(workspace, name))
     .map(([name, declared]) => ({
-      value: name,
-      label: name,
-      hint: "package" in declared.entry ? declared.entry.package : undefined,
+      name,
+      status: undefined,
+      description: "package" in declared.entry ? declared.entry.package : undefined,
     }))
-    .toSorted((left, right) => left.label.localeCompare(right.label));
+    .toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 function isPackageServer(workspace: Workspace, name: string) {

@@ -2,27 +2,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { styleText, stripVTControlCharacters } from "node:util";
 import type { InspectColor } from "node:util";
 
-import {
-  autocompleteMultiselect,
-  isCancel,
-  multiselect,
-  select,
-  spinner,
-  text,
-} from "@clack/prompts";
+import { isCancel, multiselect, select, spinner, text } from "@clack/prompts";
 import type { TextOptions } from "@clack/prompts";
 import stringWidth from "string-width";
 
 import { describeChangeLine, describeInherited, describeUpToDate, groupChanges } from "#ledger.ts";
 import type { Change, ChangeBox } from "#ledger.ts";
 import type { ConfigValue } from "#util/config-value.ts";
-
-/** One entry of a picker. The hint shows next to the focused entry, and search matches it too. */
-export interface PickOption {
-  value: string;
-  label: string;
-  hint?: string;
-}
 
 export interface UiMessage {
   kind: "info" | "warning";
@@ -363,7 +349,7 @@ export const Ui = {
     }
   },
 
-  /** Routes operation messages into a full-screen session without changing CLI output. */
+  /** Routes operation messages to `output` instead of the terminal, such as for a silent preflight. */
   capture<Result>(output: (message: UiMessage) => void, run: () => Promise<Result>) {
     return Output.run(output, run);
   },
@@ -382,22 +368,6 @@ export const Ui = {
     );
 
     return isCancel(value) ? null : value;
-  },
-
-  /** Asks for any number of entries from a searchable list. Returns none when cancelled. */
-  async choose(message: string, options: PickOption[]) {
-    const value = await inFrame(
-      async () =>
-        await autocompleteMultiselect({
-          message,
-          options: options.map(fitHint),
-          filter: createFilter(options),
-          output: process.stderr,
-          required: false,
-        })
-    );
-
-    return isCancel(value) ? [] : value;
   },
 
   async text(options: Pick<TextOptions, "message" | "placeholder" | "signal" | "validate">) {
@@ -533,40 +503,7 @@ export const Ui = {
   },
 };
 
-/** Matches search text against an option's label and its full hint, not the shortened one. */
-function createFilter(options: PickOption[]) {
-  const hints = new Map(options.map((option) => [option.value, option.hint ?? ""]));
-
-  return (search: string, option: { value: string; label?: string }) => {
-    const query = search.toLowerCase();
-    const haystack = `${option.label ?? option.value} ${hints.get(option.value) ?? ""}`;
-
-    return haystack.toLowerCase().includes(query);
-  };
-}
-
-/** Shortens a hint to one line, so a long description does not push the list off the screen. */
-function fitHint(option: PickOption): PickOption {
-  const room = (process.stderr.columns || 80) - stringWidth(option.label) - 12;
-
-  if (option.hint === undefined || stringWidth(option.hint) <= room) {
-    return option;
-  }
-
-  let kept = "";
-
-  for (const char of option.hint) {
-    if (stringWidth(`${kept}${char}…`) > room) {
-      break;
-    }
-
-    kept += char;
-  }
-
-  return { ...option, hint: `${kept.trimEnd()}…` };
-}
-
-/** The ledger of a command run from the terminal. The full-screen interface keeps none. */
+/** The ledger of a command run from the terminal. Captured output keeps none. */
 function getLedger() {
   return Output.getStore() ? undefined : Changes.getStore();
 }

@@ -11,7 +11,7 @@ import {
   openWorkspace,
 } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
-import { getSkillOptions } from "#skills/browse.ts";
+import { getSkillChoices } from "#skills/browse.ts";
 import { updateSkills } from "#skills/index.ts";
 
 export const UpdateCommand = defineCommand(
@@ -43,11 +43,11 @@ export const UpdateCommand = defineCommand(
         assertCanPrompt("skills update -i");
         const workspace = await openWorkspace(flags);
 
-        const chosen = await chooseNames(
-          "Which skills do you want to update?",
-          await getSkillOptions(workspace),
-          "No skills to update."
-        );
+        const chosen = await chooseNames(workspace, {
+          noun: "skills",
+          verb: "update",
+          entries: await getSkillChoices(workspace),
+        });
 
         if (chosen.length > 0) {
           await updateSkills(workspace, chosen);

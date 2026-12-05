@@ -3,7 +3,7 @@ import { defineCommand } from "@crustjs/core";
 import {
   assertCanPrompt,
   CommonFlagDefs,
-  confirmRemoval,
+  shouldConfirmRemoval,
   InteractiveFlagDef,
   ListFlagDefs,
   openLocalLayer,
@@ -45,9 +45,15 @@ export const ListCommand = defineCommand(
         }
 
         const title = shared.scope.kind === "global" ? "Global skills" : "Project skills";
+
         // The panel loads only for browsing, so other commands start without it.
-        const { browse } = await import("#browse.ts");
-        const choice = await browse(title, entries);
+        const { browse } = await import("#interactive/browse.ts");
+
+        const choice = await browse({
+          title,
+          entries,
+          confirmRemoval: shouldConfirmRemoval(shared),
+        });
 
         if (choice === undefined) {
           return;
@@ -56,10 +62,7 @@ export const ListCommand = defineCommand(
         // The chosen change runs as `update` or `remove` would, with the same output.
         Ui.configureLedger(flags["dry-run"] ?? false, false, flags.verbose ?? false);
 
-        if (choice.action === "update") {
-          await updateSkills(choice.workspace, [choice.name]);
-        } else if (await confirmRemoval(choice.workspace, [choice.name])) {
-          await removeSkills(choice.workspace, [choice.name]);
-        }
+        const apply = choice.action === "update" ? updateSkills : removeSkills;
+        await apply(choice.workspace, [choice.name]);
       })
 );

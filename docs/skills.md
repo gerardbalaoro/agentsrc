@@ -135,8 +135,9 @@ arc skills update -i
 arc skills remove -i
 ```
 
-- `update -i` and `remove -i`: press Tab to check skills, then Enter. Removal asks for confirmation;
-  `--yes` skips it. `arc skills remove` with no names shows the same list in a terminal.
+- `update -i` and `remove -i`: press Space to check skills, then Enter. With nothing checked, Enter
+  acts on the focused skill. Removal asks for confirmation (`y` or `n`); `--yes` and `--dry-run`
+  skip it. `arc skills remove` with no names shows the same list in a terminal.
 - `list -i`: type to filter, move with the arrow keys, and press Enter to see a skill's description,
   source, agents, and path. Escape goes back, and quits from the list.
 
@@ -147,8 +148,8 @@ arc skills remove -i
 | `u`            | Update the skill.                                        |
 | `d`            | Remove the skill. agentsrc asks for confirmation first.  |
 
-`list -i` uses the whole terminal screen and restores it when you exit, so browsing leaves nothing
-in your scrollback. These options need an interactive terminal. Scripts should pass names.
+These lists use the whole terminal screen and restore it when you exit, so they leave nothing in
+your scrollback. These options need an interactive terminal. Scripts should pass names.
 
 ### Conflicts and Local Edits
 

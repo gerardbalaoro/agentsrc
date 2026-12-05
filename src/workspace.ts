@@ -55,8 +55,6 @@ export interface Workspace {
   /** SHA-256 of every remote manifest that this run read, by URL. */
   remoteHashes: Record<string, string>;
   flags: CommonFlags;
-  /** Remote pin changes awaiting approval in the interactive preview. */
-  remoteChanges?: string[];
   /** The other manifest of a project checkout. Unset in global scope. */
   peer: Peer | undefined;
   /**
@@ -108,17 +106,13 @@ export interface Peer {
  * Reads the manifest, everything it extends, and the lock. A remote manifest whose content differs
  * from the lock needs the user's approval, because it can declare commands that harnesses run.
  */
-export async function loadWorkspace(
-  flags: CommonFlags,
-  cwd = process.cwd(),
-  options: { reviewRemoteChanges?: boolean } = {}
-): Promise<Workspace> {
+export async function loadWorkspace(flags: CommonFlags, cwd = process.cwd()): Promise<Workspace> {
   if (flags.local) {
     if (flags.global) {
       throw new UsageError("--local and --global cannot be used together.");
     }
 
-    const shared = await loadWorkspace({ ...flags, local: false }, cwd, options);
+    const shared = await loadWorkspace({ ...flags, local: false }, cwd);
 
     return await loadLocalWorkspace(shared);
   }
@@ -147,7 +141,7 @@ export async function loadWorkspace(
     return hash !== undefined && hash !== lockedHashes[url];
   });
 
-  if (changed.length > 0 && !options.reviewRemoteChanges) {
+  if (changed.length > 0) {
     const locked = await resolveLockedManifest(manifestFile, lockedHashes);
     await approveRemoteChange(changed, describeChange(locked, manifest), flags);
   }
@@ -165,9 +159,6 @@ export async function loadWorkspace(
     manifest,
     manifestFile,
     peer: scope.kind === "project" ? await readLocalPeer(scope.root) : undefined,
-    remoteChanges: options.reviewRemoteChanges
-      ? [...remoteUrls].filter((url) => lockedHashes[url] !== current.remoteHashes[url])
-      : [],
     remoteHashes: current.remoteHashes,
     scope,
     simulated: flags.dryRun ? { locks: new Map(), servers: new Map() } : undefined,
@@ -211,7 +202,6 @@ export async function loadLocalWorkspace(shared: Workspace): Promise<Workspace> 
       mcp: new Set([...Object.keys(shared.manifest.mcp), ...Object.keys(shared.lock.mcp)]),
       skills: new Set([...Object.keys(shared.manifest.skills), ...shared.lock.skills]),
     },
-    remoteChanges: [],
     remoteHashes: {},
     scope,
     simulated: shared.simulated,

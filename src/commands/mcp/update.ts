@@ -11,7 +11,7 @@ import {
   openWorkspace,
 } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
-import { getServerOptions } from "#mcp/browse.ts";
+import { getServerChoices } from "#mcp/browse.ts";
 import { updateServers } from "#mcp/index.ts";
 
 export const UpdateCommand = defineCommand(
@@ -43,11 +43,11 @@ export const UpdateCommand = defineCommand(
         assertCanPrompt("mcp update -i");
         const workspace = await openWorkspace(flags);
 
-        const chosen = await chooseNames(
-          "Which MCP servers do you want to update?",
-          getServerOptions(workspace, "update"),
-          "No MCP servers from a package to update."
-        );
+        const chosen = await chooseNames(workspace, {
+          noun: "MCP servers from a package",
+          verb: "update",
+          entries: getServerChoices(workspace, "update"),
+        });
 
         if (chosen.length > 0) {
           await updateServers(workspace, chosen);

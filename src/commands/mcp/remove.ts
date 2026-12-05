@@ -5,7 +5,6 @@ import {
   canPrompt,
   chooseNames,
   CommonFlagDefs,
-  confirmRemoval,
   InteractiveFlagDef,
   MutationFlagDefs,
   startMutation,
@@ -13,7 +12,7 @@ import {
   openWorkspace,
 } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
-import { getServerOptions } from "#mcp/browse.ts";
+import { getServerChoices } from "#mcp/browse.ts";
 import { removeServers } from "#mcp/index.ts";
 
 export const RemoveCommand = defineCommand(
@@ -48,13 +47,13 @@ export const RemoveCommand = defineCommand(
         assertCanPrompt("mcp remove -i");
         const workspace = await openWorkspace(flags);
 
-        const chosen = await chooseNames(
-          "Which MCP servers do you want to remove?",
-          getServerOptions(workspace, "remove"),
-          "No MCP servers to remove."
-        );
+        const chosen = await chooseNames(workspace, {
+          noun: "MCP servers",
+          verb: "remove",
+          entries: getServerChoices(workspace, "remove"),
+        });
 
-        if (chosen.length > 0 && (await confirmRemoval(workspace, chosen))) {
+        if (chosen.length > 0) {
           await removeServers(workspace, chosen);
         }
       })

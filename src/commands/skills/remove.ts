@@ -3,7 +3,6 @@ import { defineCommand } from "@crustjs/core";
 import {
   chooseNames,
   CommonFlagDefs,
-  confirmRemoval,
   InteractiveFlagDef,
   MutationFlagDefs,
   startMutation,
@@ -13,7 +12,7 @@ import {
   canPrompt,
 } from "#commands/flags.ts";
 import { UsageError } from "#errors.ts";
-import { getSkillOptions } from "#skills/browse.ts";
+import { getSkillChoices } from "#skills/browse.ts";
 import { removeSkills } from "#skills/index.ts";
 
 export const RemoveCommand = defineCommand(
@@ -45,13 +44,13 @@ export const RemoveCommand = defineCommand(
         assertCanPrompt("skills remove -i");
         const workspace = await openWorkspace(flags);
 
-        const chosen = await chooseNames(
-          "Which skills do you want to remove?",
-          await getSkillOptions(workspace),
-          "No skills to remove."
-        );
+        const chosen = await chooseNames(workspace, {
+          noun: "skills",
+          verb: "remove",
+          entries: await getSkillChoices(workspace),
+        });
 
-        if (chosen.length > 0 && (await confirmRemoval(workspace, chosen))) {
+        if (chosen.length > 0) {
           await removeSkills(workspace, chosen);
         }
       })

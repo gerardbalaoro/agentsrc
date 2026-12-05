@@ -3,9 +3,9 @@ import type { FlagsDef } from "@crustjs/core";
 import { UsageError } from "#errors.ts";
 import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
+import type { ListEntry } from "#interactive/panel.ts";
 import { installServers, pruneServers } from "#mcp/index.ts";
 import { pruneSkills } from "#skills/index.ts";
-import type { PickOption } from "#ui.ts";
 import { Ui } from "#ui.ts";
 import { hasLocalLayer, loadLocalWorkspace, loadWorkspace, releasePeerNames } from "#workspace.ts";
 import type { Workspace } from "#workspace.ts";
@@ -200,17 +200,27 @@ export function assertCanPrompt(command: string) {
 }
 
 /**
- * Asks which entries a command acts on. Returns none when nothing is offered or chosen, and says
- * so; the caller then stops.
+ * Asks which entries `update -i` or `remove -i` acts on, in a full-screen checklist. A removal is
+ * confirmed there unless `--yes` or `--dry-run` is set. Returns none when nothing is offered or
+ * chosen, and says so; the caller then stops.
  */
-export async function chooseNames(message: string, options: PickOption[], empty: string) {
-  if (options.length === 0) {
-    Ui.info(empty);
+export async function chooseNames(
+  workspace: Workspace,
+  checklist: { noun: string; verb: "update" | "remove"; entries: ListEntry[] }
+) {
+  if (checklist.entries.length === 0) {
+    Ui.info(`No ${checklist.noun} to ${checklist.verb}.`);
 
     return [];
   }
 
-  const names = await Ui.choose(message, options);
+  // The panel loads only for interactive commands, so other commands start without it.
+  const { chooseEntries } = await import("#interactive/checklist.ts");
+
+  const names = await chooseEntries({
+    ...checklist,
+    confirm: checklist.verb === "remove" && !workspace.flags.yes && !workspace.flags.dryRun,
+  });
 
   if (names.length === 0) {
     Ui.info("Nothing selected.");
@@ -219,17 +229,7 @@ export async function chooseNames(message: string, options: PickOption[], empty:
   return names;
 }
 
-/** Asks before a removal the user picked from a list. `--yes` and `--dry-run` skip the question. */
-export async function confirmRemoval(workspace: Workspace, names: string[]) {
-  if (workspace.flags.yes || workspace.flags.dryRun) {
-    return true;
-  }
-
-  const isConfirmed = await Ui.confirm(`Remove ${names.join(", ")}?`);
-
-  if (!isConfirmed) {
-    Ui.info("Nothing removed.");
-  }
-
-  return isConfirmed;
+/** True when a removal picked in `list -i` should be confirmed there. */
+export function shouldConfirmRemoval(workspace: Workspace) {
+  return !workspace.flags.yes && !workspace.flags.dryRun;
 }

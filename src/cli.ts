@@ -5,7 +5,6 @@ import { InitCommand } from "#commands/init.ts";
 import { createMcpCommand } from "#commands/mcp/index.ts";
 import { SkillsCommand } from "#commands/skills/index.ts";
 import { SyncCommand } from "#commands/sync.ts";
-import { UiCommand } from "#commands/ui.ts";
 import { UsageCommand } from "#commands/usage.ts";
 import { ReportedError, UsageError } from "#errors.ts";
 import { Ui } from "#ui.ts";
@@ -51,7 +50,7 @@ export async function runCli(argv: string[]) {
     version: packageJson.version,
   })
     .extend(exitCode, help(), version(), didYouMean())
-    .add(InitCommand, SyncCommand, SkillsCommand, createMcpCommand(argv), UiCommand, UsageCommand);
+    .add(InitCommand, SyncCommand, SkillsCommand, createMcpCommand(argv), UsageCommand);
 
   const code = await Ui.withLedger(async () => {
     const result = await app.execute({ argv });
