@@ -143,7 +143,7 @@ async function verifyChecksums(directory) {
   }
 }
 
-export async function reuseCi({ github, context, core }) {
+export async function reuseCi({ github, context, core, cwd = process.cwd() }) {
   core.setOutput("reused", "false");
 
   // Manual dispatch always provides a fresh run for toolchain changes and recovery.
@@ -154,7 +154,11 @@ export async function reuseCi({ github, context, core }) {
   const directory = await mkdtemp(path.join(tmpdir(), "agentsrc-ci-"));
 
   try {
-    const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf-8" }).trim();
+    const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], {
+      cwd,
+      encoding: "utf-8",
+    }).trim();
+
     const result = await findReusableRun(github, { ...context.repo, sha: context.sha, tree });
 
     if (!result) {

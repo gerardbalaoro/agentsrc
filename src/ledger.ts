@@ -77,13 +77,18 @@ export function labelField(key: string) {
   return FieldLabels.get(key) ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
 
+/** A title with every word capitalized, such as "Would Remove 1 MCP Server". */
+export function toTitleCase(text: string) {
+  return text.replaceAll(/(?<=^|\s)\p{Ll}/gu, (letter) => letter.toUpperCase());
+}
+
 export function countOf(kind: Kind, count: number) {
   const [one, many] = Nouns[kind];
 
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Groups changes into one box per kind and action, such as "Installed 2 skills". */
+/** Groups changes into one box per kind and action, such as "Installed 2 Skills". */
 export function groupChanges(changes: Change[], options: { dryRun: boolean; verbose: boolean }) {
   return KindOrder.flatMap((kind) =>
     ActionOrder.flatMap((action): ChangeBox[] => {
@@ -105,7 +110,7 @@ export function groupChanges(changes: Change[], options: { dryRun: boolean; verb
             fields: describeFields(change, options.verbose),
             headline: getHeadline(change),
           })),
-          title: isPlan ? `Would ${verb} ${count}` : `${past} ${count}`,
+          title: toTitleCase(isPlan ? `Would ${verb} ${count}` : `${past} ${count}`),
         },
       ];
     })
@@ -127,7 +132,7 @@ export function describeInherited(changes: Change[]): ChangeBox {
   };
 }
 
-/** One line per change, for the full-screen interface, which draws no boxes. */
+/** One line per change, for output that draws no boxes. */
 export function describeChangeLine(change: Change) {
   const [, past] = getVerb(change.kind, change.action);
   const agents = change.harnesses?.length ? ` (${describeHarnesses(change.harnesses)})` : "";

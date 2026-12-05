@@ -349,7 +349,7 @@ export const Ui = {
     }
   },
 
-  /** Routes operation messages into a full-screen session without changing CLI output. */
+  /** Routes operation messages to `output` instead of the terminal, such as for a silent preflight. */
   capture<Result>(output: (message: UiMessage) => void, run: () => Promise<Result>) {
     return Output.run(output, run);
   },
@@ -503,7 +503,7 @@ export const Ui = {
   },
 };
 
-/** The ledger of a command run from the terminal. The full-screen interface keeps none. */
+/** The ledger of a command run from the terminal. Captured output keeps none. */
 function getLedger() {
   return Output.getStore() ? undefined : Changes.getStore();
 }

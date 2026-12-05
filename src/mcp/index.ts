@@ -118,13 +118,7 @@ export async function listServers(
   local: Workspace | undefined,
   options: { json: boolean }
 ) {
-  const sharedRows = await listRows(shared);
-  const localRows = local === undefined ? [] : await listRows(local);
-
-  const rows = [
-    ...sharedRows.map((row) => ({ row, isLocal: false })),
-    ...localRows.filter((row) => row.status !== "untracked").map((row) => ({ row, isLocal: true })),
-  ];
+  const rows = await getListedRows(shared, local);
 
   if (options.json) {
     Ui.json(rows.map(({ row, isLocal }) => toJsonRow(row, isLocal)));
@@ -158,6 +152,17 @@ export async function listServers(
   }
 }
 
+/** The rows of `mcp list`: the shared layer's, then the local layer's own servers. */
+export async function getListedRows(shared: Workspace, local: Workspace | undefined) {
+  const sharedRows = await listRows(shared);
+  const localRows = local === undefined ? [] : await listRows(local);
+
+  return [
+    ...sharedRows.map((row) => ({ row, isLocal: false })),
+    ...localRows.filter((row) => row.status !== "untracked").map((row) => ({ row, isLocal: true })),
+  ];
+}
+
 /** The reason an agent cannot use a server, without the "<harness> cannot express <name>:" lead-in. */
 function describeIssue(message: string, name: string) {
   const lead = `cannot express the MCP server ${name}: `;
@@ -174,7 +179,7 @@ const ServerStatuses = {
 } as const;
 
 /** One list row: the source, then the agents, where it was declared, and what an agent cannot use. */
-function describeServerRow(row: ServerRow, isLocal: boolean, shared: Workspace): ListItem {
+export function describeServerRow(row: ServerRow, isLocal: boolean, shared: Workspace): ListItem {
   const origin = describeOrigin(row, isLocal, shared);
   const fields: [string, string][] = [];
 

@@ -155,6 +155,27 @@ servers and skills. Removing an inherited server sets its entry to `false` in yo
 Preview changes with `--dry-run`. Use `-a <agent>` to limit agent selection and `-g` for global
 scope. See [CI](configuration.md#ci) for frozen installation checks.
 
+### Choose from a List
+
+Add `-i` to `list`, `update`, or `remove` to choose servers from a list instead of typing names.
+
+```bash
+arc mcp list -i
+arc mcp update -i
+arc mcp remove -i
+```
+
+- `update -i` offers only servers from a package, because only they have versions.
+- Press Space to check servers, then Enter. With nothing checked, Enter acts on the focused server.
+- `remove -i` asks for confirmation (`y` or `n`); `--yes` and `--dry-run` skip it. `arc mcp remove`
+  with no names shows the same list in a terminal.
+- `list -i`: type to filter by name or source, and press Enter to see a server's agents and
+  problems. In details, press `e` to open the manifest that declares it in your editor, `u` to
+  update it, or `d` to remove it. Escape goes back, and quits from the list.
+
+These lists use the whole terminal screen and restore it when you exit, so they leave nothing in
+your scrollback. These options need an interactive terminal. Scripts should pass names.
+
 ### Conflicts and Unsupported Entries
 
 An unmanaged entry with a conflicting name requires `--force` before agentsrc takes ownership.

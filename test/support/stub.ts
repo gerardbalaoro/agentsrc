@@ -6,8 +6,19 @@ import { writeFiles } from "#test/support/temp.ts";
 
 /** Puts an executable named `name` that runs the Node script `body` first on the sandbox PATH. */
 export async function stub(sandbox: Sandbox, name: string, body: string) {
-  const bin = path.join(sandbox.home, "bin");
+  return await writeStub(path.join(sandbox.home, "bin"), name, body);
+}
 
+/**
+ * Puts an `opencode` stub in `bin` that reports a supported version, so tests don't depend on the
+ * OpenCode installed on the machine. Returns a PATH with `bin` first.
+ */
+export async function stubOpenCode(bin: string) {
+  return await writeStub(bin, "opencode", 'process.stdout.write("2.0.0\\n");');
+}
+
+/** Writes an executable named `name` into `bin`. Returns a PATH with `bin` first. */
+async function writeStub(bin: string, name: string, body: string) {
   if (process.platform === "win32") {
     // A real executable exercises PATH lookup without relying on POSIX shebangs or cmd shims.
     const source = path.join(bin, `${name}.cjs`);

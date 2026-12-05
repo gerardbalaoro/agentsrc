@@ -25,12 +25,12 @@ bun run typecheck
 bun run build
 ```
 
-Run `bun run dev ui` to work on the interactive interface.
+Run `bun run dev skills list -i` to work on the interactive lists.
 
 `bun install` applies the patch in `patches/` to `@decimalturn/toml-patch`. `bun run build` writes
 the npm CLI to `dist/` and bundles its dependencies, so the published package has no runtime
-dependencies. For user documentation, see the [README](README.md), [Skills](docs/skills.md),
-[MCP Servers](docs/mcp.md), and [Interactive Mode](docs/interactive.md) guides.
+dependencies. For user documentation, see the [README](README.md), [Skills](docs/skills.md), and
+[MCP Servers](docs/mcp.md) guides.
 
 ## Releases
 

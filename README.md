@@ -15,7 +15,7 @@ Keep your agent skills and MCP servers in one configuration file.
 
 ## Installation
 
-Install with npm (Node 22 or later):
+Install with npm (Node 24 or later):
 
 ```bash
 npm install -g agentsrc
@@ -43,15 +43,17 @@ The selected skills and Context7 MCP server are now installed for your coding ag
 
 ## Interactive Mode
 
-Run `arc ui` to manage your project in a full-screen interface, or `arc ui -g` for your personal
-setup.
+Add `-i` to `list`, `update`, or `remove` to work from a list instead of typing names:
 
-Use Space to mark entries, Tab to switch between Skills and MCPs, and `/` to search. Selection stays
-across tabs and filters. Press `u` to update, `r` to repair, `i` to import, or `d` to remove
-selected entries. Review the combined plan, then press Enter to apply it.
+```bash
+arc skills list -i
+arc skills update -i
+arc mcp remove -i
+```
 
-Press `a` to add skills or an MCP server. Press `g` to switch scope; this clears your selection.
-Press `?` for shortcuts or `q` to exit. Interactive mode requires a terminal and uses the keyboard.
+Type to filter by name or description. `update -i` and `remove -i` let you check several entries
+with Space. `list -i` shows an entry's details; from there, press `e` to edit it, `o` to show it in
+your file manager, `u` to update it, or `d` to remove it. Press Escape to go back or quit.
 
 ## Configuration
 
@@ -122,7 +124,6 @@ See [account limits](docs/account-limits.md) for account support and banked rese
   compatibility.
 - [MCP servers](docs/mcp.md): imports, configuration, authentication, commands, and agent
   compatibility.
-- [Interactive mode](docs/interactive.md): keyboard controls, batch actions, and adding entries.
 - [Account limits](docs/account-limits.md): allowances, authentication, and reset claims.
 - [Contributing](CONTRIBUTING.md): development and releases.
 

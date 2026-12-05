@@ -1,9 +1,22 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { OpenCode } from "#harness/adapters/opencode/index.ts";
 import { createServer } from "#mcp/entry.ts";
 import type { Scope } from "#scope.ts";
+import { stubOpenCode } from "#test/support/stub.ts";
 import { createTempDir, readFileText, writeFiles } from "#test/support/temp.ts";
+
+const HostPath = process.env.PATH;
+
+// Adding and removing servers runs `opencode --version`: answer it the same on every machine.
+beforeAll(async () => {
+  const stubbed = await stubOpenCode(await createTempDir());
+  process.env.PATH = stubbed.PATH;
+});
+
+afterAll(() => {
+  process.env.PATH = HostPath;
+});
 
 test("a stdio server becomes a local entry with one command array", () => {
   const server = createServer("db", {

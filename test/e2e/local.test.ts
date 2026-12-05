@@ -86,7 +86,7 @@ function getServerChanges(result: CliResult) {
   let name: string | undefined;
 
   for (const line of result.stderr.split("\n")) {
-    const title = /^◇ {2}(?:Would )?(?<verb>\S+) \d+ MCP servers? ─/u.exec(line)?.groups;
+    const title = /^◇ {2}(?:Would )?(?<verb>\S+) \d+ MCP Servers? ─/u.exec(line)?.groups;
 
     if (title) {
       sign = getSign(title.verb?.toLowerCase() ?? "");

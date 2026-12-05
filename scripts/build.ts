@@ -7,8 +7,6 @@ const result = await Bun.build({
   target: "node",
   outdir: "./dist",
   splitting: true,
-  // Ink's optional debugger stays in an unloaded chunk; users do not need React DevTools.
-  external: ["react-devtools-core"],
   banner: "#!/usr/bin/env node",
 });
 
@@ -16,4 +14,5 @@ if (!result.success) {
   throw new AggregateError(result.logs, "Failed to build arc.");
 }
 
-await copyFile("src/interactive/termcn/LICENSE", "dist/termcn-LICENSE.txt");
+// The bundle includes tui, whose Apache-2.0 license must travel with it.
+await copyFile("node_modules/tui/LICENSE", "dist/tui-LICENSE.txt");

@@ -3,6 +3,7 @@ import type { FlagsDef } from "@crustjs/core";
 import { UsageError } from "#errors.ts";
 import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
+import type { ListEntry } from "#interactive/panel.ts";
 import { installServers, pruneServers } from "#mcp/index.ts";
 import { pruneSkills } from "#skills/index.ts";
 import { Ui } from "#ui.ts";
@@ -54,6 +55,10 @@ export const JsonFlagDef = {
 export const ListFlagDefs = {
   ...JsonFlagDef,
   verbose: { description: "Show full references and harnesses on each row", type: "boolean" },
+} as const satisfies FlagsDef;
+
+export const InteractiveFlagDef = {
+  interactive: { description: "Choose from a searchable list", short: "i", type: "boolean" },
 } as const satisfies FlagsDef;
 
 export const MutationFlagDefs = {
@@ -177,4 +182,62 @@ export function parseAgents(values: string[] | undefined): HarnessId[] | undefin
 
     return known;
   });
+}
+
+/**
+ * True when a person can answer the list prompts. The lists draw on stdout, so it must be a
+ * terminal too. A `dumb` terminal cannot move the cursor, which the lists need to redraw.
+ */
+export function canPrompt() {
+  return Ui.isInteractive() && Boolean(process.stdout.isTTY) && process.env.TERM !== "dumb";
+}
+
+/** Fails unless a person can answer prompts. `command` is what they ran, such as `skills list -i`. */
+export function assertCanPrompt(command: string) {
+  if (!canPrompt()) {
+    throw new UsageError(`arc ${command} needs an interactive terminal.`);
+  }
+}
+
+/**
+ * Asks which entries `update -i` or `remove -i` acts on, in a full-screen checklist. A removal is
+ * confirmed there unless `--yes` or `--dry-run` is set. Returns none when nothing is offered or
+ * chosen, and says so; the caller then stops.
+ */
+export async function chooseNames(
+  workspace: Workspace,
+  checklist: {
+    title: string;
+    verb: "update" | "remove";
+    entries: ListEntry[];
+    /** What to say when nothing can be chosen, such as "No skills to update." */
+    empty: string;
+  }
+) {
+  if (checklist.entries.length === 0) {
+    Ui.info(checklist.empty);
+
+    return [];
+  }
+
+  // The panel loads only for interactive commands, so other commands start without it.
+  const { chooseEntries } = await import("#interactive/checklist.ts");
+
+  const names = await chooseEntries({
+    title: checklist.title,
+    verb: checklist.verb,
+    entries: checklist.entries,
+    confirm: checklist.verb === "remove" && !workspace.flags.yes && !workspace.flags.dryRun,
+  });
+
+  if (names.length === 0) {
+    Ui.info("Nothing selected.");
+  }
+
+  return names;
+}
+
+/** True when a removal picked in `list -i` should be confirmed there. */
+export function shouldConfirmRemoval(workspace: Workspace) {
+  return !workspace.flags.yes && !workspace.flags.dryRun;
 }

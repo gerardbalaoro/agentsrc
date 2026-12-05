@@ -119,19 +119,29 @@ test("the packed npm install provides working arc and agentsrc commands and supp
 
     if (process.platform !== "win32") {
       await writeFiles(sandbox.project, {
-        ".claude/skills/alpha/SKILL.md": "---\nname: alpha\ndescription: Alpha\n---\nAlpha.",
-        ".mcp.json": '{"mcpServers":{"db":{"command":"db"}}}',
+        ".agents/agents.toml": 'agents = ["claude-code"]\n[mcp.db]\ncommand = "db"\n',
       });
 
+      // The interactive list loads tui from the package, so it must start and give the terminal back.
       const result = await driveTerminal({
-        command: [npxCommand, ...npxPrefix, "--offline", "--yes", `file:${archive}`, "ui"],
+        command: [
+          npxCommand,
+          ...npxPrefix,
+          "--offline",
+          "--yes",
+          `file:${archive}`,
+          "mcp",
+          "list",
+          "-i",
+        ],
         cwd: sandbox.project,
-        home: sandbox.home,
-        mode: "batch",
-        env,
+        env: { ...env, TERM: "xterm" },
+        answers: [["Filter:", "\u001B"]],
       });
 
-      expect(result.terminalRestored).toBe(true);
+      expect(result.pending, result.output).toHaveLength(0);
+      expect(result.code, result.output).toBe(0);
+      expect(result.raw).toContain("\u001B[?1049l");
     }
   } finally {
     await rm(sandbox.home, { recursive: true, force: true });
