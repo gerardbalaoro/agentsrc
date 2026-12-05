@@ -4,14 +4,15 @@ import path from "node:path";
 
 import { buildCli, createSandbox } from "#test/support/cli.ts";
 import { serveRegistry } from "#test/support/registry.ts";
-import { stub } from "#test/support/stub.ts";
-import { readFileText, writeFiles } from "#test/support/temp.ts";
+import { stub, stubOpenCode } from "#test/support/stub.ts";
+import { createTempDir, readFileText, writeFiles } from "#test/support/temp.ts";
 
 const registry = serveRegistry({
   "@upstash/context7-mcp": { latest: "2.0.0", versions: ["1.0.0", "1.2.0", "2.0.0"] },
 });
 
-const env = { npm_config_registry: registry.url };
+// PATH is set before the tests run, with an `opencode` that reports a supported version.
+const env = { npm_config_registry: registry.url, PATH: "" };
 
 const Manifest = `agents = ["claude-code", "codex", "opencode"]
 
@@ -30,6 +31,8 @@ args = ["./tools/db-mcp.js"]
 `;
 
 beforeAll(async () => {
+  const stubbed = await stubOpenCode(await createTempDir());
+  env.PATH = stubbed.PATH;
   await buildCli();
 });
 
@@ -123,12 +126,19 @@ test("a second install changes nothing, and keeps the pinned version when a newe
     "@upstash/context7-mcp": { latest: "1.9.0", versions: ["1.2.0", "1.9.0"] },
   });
 
-  const result = await sandbox.agents(["mcp", "install"], { npm_config_registry: moving.url });
+  const result = await sandbox.agents(["mcp", "install"], {
+    ...env,
+    npm_config_registry: moving.url,
+  });
 
   expect(result.stderr).toContain("3 MCP servers are up to date");
   expect(await readFileText(sandbox.project, ".mcp.json")).toBe(before);
 
-  const updated = await sandbox.agents(["mcp", "update"], { npm_config_registry: moving.url });
+  const updated = await sandbox.agents(["mcp", "update"], {
+    ...env,
+    npm_config_registry: moving.url,
+  });
+
   await moving.stop();
   expect(updated.stderr).toMatch(
     /Updated 1 MCP Server[^]*✓ context7 +│\n│ {4}Agents: Claude Code, Codex, OpenCode +│\n│ {4}Version: 1\.2\.0 → 1\.9\.0 +│/u

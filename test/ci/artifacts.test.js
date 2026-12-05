@@ -140,12 +140,33 @@ test("restores all six platforms from real artifact ZIPs", async () => {
       await readFile(path.join(directory, "agentsrc-v0.1.0-windows-arm64.tar.gz"), "utf-8")
     ).toBe("binary for windows-arm64");
 
+    // A repository of its own, so the test runs the same outside a git checkout.
+    const checkout = path.join(source, "checkout");
+    await mkdir(checkout);
+    execFileSync("git", ["init", "-q"], { cwd: checkout });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "Merged",
+      ],
+      { cwd: checkout }
+    );
     commit.tree.sha = execFileSync("git", ["rev-parse", "HEAD^{tree}"], {
+      cwd: checkout,
       encoding: "utf-8",
     }).trim();
     const outputs = new Map();
     const messages = [];
     await reuseCi({
+      cwd: checkout,
       github,
       context: { eventName: "push", ref: "refs/heads/main", repo: target, sha: "merged" },
       core: {
