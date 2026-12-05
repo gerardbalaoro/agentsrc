@@ -124,6 +124,24 @@ and MCP servers. Removing an inherited skill sets its entry to `false` in your m
 Preview changes with `--dry-run`. Use `-a <agent>` to limit agent selection and `-g` for global
 scope. See [CI](configuration.md#ci) for frozen installation checks.
 
+### Choose from a List
+
+Add `-i` to `list`, `update`, or `remove` to choose skills from a list instead of typing names. Type
+to filter by name or description.
+
+```bash
+arc skills list -i
+arc skills update -i
+arc skills remove -i
+```
+
+- `update -i` and `remove -i`: press Tab to check skills, then Enter. Removal asks for confirmation;
+  `--yes` skips it. `arc skills remove` with no names shows the same list in a terminal.
+- `list -i`: pick a skill to see its description, source, agents, and path. Then open it in your
+  editor (`$VISUAL` or `$EDITOR`), show it in your file manager, update it, or remove it.
+
+These options need an interactive terminal. Scripts should pass names.
+
 ### Conflicts and Local Edits
 
 An untracked skill with the same name requires `--force` before agentsrc takes ownership. Preview

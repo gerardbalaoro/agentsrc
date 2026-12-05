@@ -5,6 +5,7 @@ import { HarnessIds } from "#harness/ids.ts";
 import type { HarnessId } from "#harness/ids.ts";
 import { installServers, pruneServers } from "#mcp/index.ts";
 import { pruneSkills } from "#skills/index.ts";
+import type { PickOption } from "#ui.ts";
 import { Ui } from "#ui.ts";
 import { hasLocalLayer, loadLocalWorkspace, loadWorkspace, releasePeerNames } from "#workspace.ts";
 import type { Workspace } from "#workspace.ts";
@@ -54,6 +55,10 @@ export const JsonFlagDef = {
 export const ListFlagDefs = {
   ...JsonFlagDef,
   verbose: { description: "Show full references and harnesses on each row", type: "boolean" },
+} as const satisfies FlagsDef;
+
+export const InteractiveFlagDef = {
+  interactive: { description: "Choose from a searchable list", short: "i", type: "boolean" },
 } as const satisfies FlagsDef;
 
 export const MutationFlagDefs = {
@@ -177,4 +182,46 @@ export function parseAgents(values: string[] | undefined): HarnessId[] | undefin
 
     return known;
   });
+}
+
+/** Fails unless a person can answer prompts. `command` is what they ran, such as `skills list -i`. */
+export function assertCanPrompt(command: string) {
+  if (!Ui.isInteractive()) {
+    throw new UsageError(`arc ${command} needs an interactive terminal.`);
+  }
+}
+
+/**
+ * Asks which entries a command acts on. Returns none when nothing is offered or chosen, and says
+ * so; the caller then stops.
+ */
+export async function chooseNames(message: string, options: PickOption[], empty: string) {
+  if (options.length === 0) {
+    Ui.info(empty);
+
+    return [];
+  }
+
+  const names = await Ui.choose(message, options);
+
+  if (names.length === 0) {
+    Ui.info("Nothing selected.");
+  }
+
+  return names;
+}
+
+/** Asks before a removal the user picked from a list. `--yes` and `--dry-run` skip the question. */
+export async function confirmRemoval(workspace: Workspace, names: string[]) {
+  if (workspace.flags.yes || workspace.flags.dryRun) {
+    return true;
+  }
+
+  const isConfirmed = await Ui.confirm(`Remove ${names.join(", ")}?`);
+
+  if (!isConfirmed) {
+    Ui.info("Nothing removed.");
+  }
+
+  return isConfirmed;
 }

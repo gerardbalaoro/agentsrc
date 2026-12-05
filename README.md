@@ -106,6 +106,9 @@ automatically inherit global configuration.
 | Update | `arc skills update [names...]` | `arc mcp update [names...]`              |
 | Remove | `arc skills remove <names...>` | `arc mcp remove <names...>`              |
 
+Add `-i` to `list`, `update`, or `remove` to choose entries from a searchable list. `list -i` shows
+each skill's description and can open it in your editor.
+
 You can also check subscription allowances for your signed-in accounts:
 
 ```bash

@@ -188,12 +188,7 @@ export async function listSkills(
   local: Workspace | undefined,
   options: { json: boolean; verbose?: boolean }
 ) {
-  const localRows = local === undefined ? [] : await getSkillRows(local);
-
-  const rows = [
-    ...(await getSkillRows(shared)),
-    ...localRows.filter((row) => row.status !== "untracked"),
-  ].toSorted((left, right) => left.name.localeCompare(right.name));
+  const rows = await getListedRows(shared, local);
 
   if (options.json) {
     Ui.json(rows.map(toJsonRow));
@@ -227,6 +222,16 @@ export async function listSkills(
   }
 }
 
+/** The rows of `skills list`: the shared layer's, then the local layer's own skills. */
+export async function getListedRows(shared: Workspace, local: Workspace | undefined) {
+  const localRows = local === undefined ? [] : await getSkillRows(local);
+
+  return [
+    ...(await getSkillRows(shared)),
+    ...localRows.filter((row) => row.status !== "untracked"),
+  ].toSorted((left, right) => left.name.localeCompare(right.name));
+}
+
 const SkillStatuses = {
   missing: { text: "Missing", tone: "yellow" },
   modified: { text: "Modified", tone: "yellow" },
@@ -234,7 +239,7 @@ const SkillStatuses = {
 } as const;
 
 /** One list row: the install path, then the agents, the source, and where it was declared. */
-function describeSkillRow(row: SkillRow, shared: Workspace, verbose: boolean): ListItem {
+export function describeSkillRow(row: SkillRow, shared: Workspace, verbose: boolean): ListItem {
   const source = row.source === undefined ? undefined : displayPath(row.source);
   // A Git source ends with the commit it is pinned to; the list shows it only in --verbose.
   const pinned = source?.match(/^(?<base>.+)[#@](?<ref>[0-9a-f]{7,40})$/iu)?.groups;
