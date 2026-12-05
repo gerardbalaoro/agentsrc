@@ -24,7 +24,7 @@ npm install -g agentsrc
 Or install a standalone binary with [mise](https://mise.jdx.dev):
 
 ```bash
-mise use -g github:gerardbalaoro/agentsrc
+mise use -g github:gerardsoftware/agentsrc
 ```
 
 Both provide the `arc` command.
