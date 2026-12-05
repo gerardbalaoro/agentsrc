@@ -35,8 +35,9 @@ export interface BrowseChoice {
  * cancel. Escape or Ctrl+C at the list ends browsing; at the actions it returns to the list.
  * Each round starts on a clear alternate screen, so browsing leaves the scrollback as it was.
  */
-export async function browse(message: string, entries: BrowseEntry[]) {
+export async function browse(title: string, message: string, entries: BrowseEntry[]) {
   return await Ui.onAlternateScreen(
+    title,
     async (clear) => await browseRound({ message, entries, clear })
   );
 }

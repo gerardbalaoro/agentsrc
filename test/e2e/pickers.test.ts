@@ -128,9 +128,13 @@ TerminalTest("going back to the list clears the previous details", async () => {
   );
 
   expect(result.code, result.output).toBe(0);
-  const rounds = result.raw.split(ClearScreen);
-  expect(rounds).toHaveLength(3);
-  expect(stripVTControlCharacters(rounds[2] ?? "")).not.toContain("Path:");
+  const rounds = result.raw.split(ClearScreen).slice(1).map(stripVTControlCharacters);
+  expect(rounds).toHaveLength(2);
+  expect(rounds.map((round) => round.split(/\r?\n/u)[0])).toEqual([
+    "┌   agentsrc   Project skills",
+    "┌   agentsrc   Project skills",
+  ]);
+  expect(rounds[1]).not.toContain("Path:");
 });
 
 TerminalTest("skills list -i leaves the alternate screen on Escape", async () => {

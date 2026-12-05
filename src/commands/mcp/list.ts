@@ -42,7 +42,8 @@ export const ListCommand = defineCommand(
           return;
         }
 
-        const choice = await browse("Which MCP server do you want to see?", entries);
+        const title = shared.scope.kind === "global" ? "Global MCP servers" : "Project MCP servers";
+        const choice = await browse(title, "Which MCP server do you want to see?", entries);
 
         if (choice === undefined) {
           return;

@@ -45,7 +45,8 @@ export const ListCommand = defineCommand(
           return;
         }
 
-        const choice = await browse("Which skill do you want to see?", entries);
+        const title = shared.scope.kind === "global" ? "Global skills" : "Project skills";
+        const choice = await browse(title, "Which skill do you want to see?", entries);
 
         if (choice === undefined) {
           return;

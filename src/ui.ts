@@ -426,16 +426,17 @@ export const Ui = {
 
   /**
    * Runs `run` on the terminal's alternate screen, as `less` and `vim` do, so its prompts leave
-   * nothing in the scrollback. `clear` starts a fresh screen; it also returns to the alternate
-   * screen after a terminal editor has left it. The normal screen comes back when `run` ends,
+   * nothing in the scrollback. `clear` starts a fresh screen under the `agentsrc` header and
+   * `title`; it also returns to the alternate screen after a terminal editor has left it. The normal screen comes back when `run` ends,
    * and when the process exits during it.
    */
-  async onAlternateScreen<Result>(run: (clear: () => void) => Promise<Result>) {
+  async onAlternateScreen<Result>(title: string, run: (clear: () => void) => Promise<Result>) {
     process.once("exit", leaveAlternateScreen);
 
     try {
       return await run(() => {
-        process.stderr.write(`${EnterAlternateScreen}${ClearScreen}`);
+        // The prompt that follows draws the bar under the header.
+        process.stderr.write(`${EnterAlternateScreen}${ClearScreen}${describeHeader(title)}\n`);
       });
     } finally {
       process.off("exit", leaveAlternateScreen);
@@ -648,7 +649,14 @@ function openFrame(ledger: Ledger) {
   }
 
   ledger.isOpen = true;
-  write([`${paint("gray", "┌")}  ${paint(["bgCyan", "black"], " agentsrc ")}`, paint("gray", "│")]);
+  write([describeHeader(), paint("gray", "│")]);
+}
+
+/** The first line of a frame: `┌  agentsrc`, then what the screen shows, such as "Project skills". */
+function describeHeader(title?: string) {
+  const badge = `${paint("gray", "┌")}  ${paint(["bgCyan", "black"], " agentsrc ")}`;
+
+  return title === undefined ? badge : `${badge}  ${paint("dim", title)}`;
 }
 
 /**
