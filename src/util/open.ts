@@ -33,6 +33,13 @@ export async function openInEditor(target: string) {
     const reason = error instanceof Error ? error.message : "it did not start";
     throw new OperationError(`Could not start ${editor}: ${reason}`);
   }
+
+  // A shell that cannot find the editor exits with 127, so this also covers a missing editor.
+  if (child.exitCode !== 0) {
+    throw new OperationError(
+      `${editor} exited with ${child.signalCode ?? `code ${child.exitCode}`}.`
+    );
+  }
 }
 
 /** Opens a file or directory with the system's default app, such as the file manager. */
